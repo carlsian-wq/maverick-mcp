@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-06 — Recorded deferred CoinGecko metadata extension
+
+**Project:** `maverick-mcp`
+**When:** 2026-12-06 15:36 PST
+**Summary:** The public CCXT intraday design now records CoinGecko as a deferred future metadata extension for market-wide capitalization, categories, dominance, and trending discovery that exchange APIs do not provide.
+
+**Details:**
+- Added a deferred-extension section to `docs/design-docs/2026-12-06-intraday-support.md` and a matching one-line tracker entry in `docs/exec-plans/tech-debt-tracker.md`, so the idea survives chat context and is visible to future agents working from the repo docs.
+- The trigger is specific: add CoinGecko only when crypto universe discovery or ranking needs global metadata. Use it for discovery/enrichment by CoinGecko ID, cache aggressively within provider limits, and verify listing, liquidity, candles, funding, and open interest on the target exchange before analysis or backtesting.
+- No code, tool, dependency, API key, or endpoint was added. CCXT spot candles remain the current MaverickMCP crypto tape, and account/fill truth remains with the exchange account servers and bot journals.
+
+**Verify / operate:**
+- Search the repo for `CoinGecko` and confirm the design-doc section plus tech-debt tracker row.
+- Nothing to restart. Revisit only when a concrete crypto-enhancement task needs market-wide metadata.
+
+**Files:** `docs/design-docs/2026-12-06-intraday-support.md`, `docs/exec-plans/tech-debt-tracker.md`, `CHANGELOG.md`
+
 ## 2026-12-06 — Grok Build uses the read-only exchange account servers
 
 **Project:** `maverick-mcp`

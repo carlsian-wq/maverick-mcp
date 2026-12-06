@@ -120,3 +120,13 @@ values. Result bounds and equity/trade timestamps retain time-of-day.
   vectorbt, plus an offline end-to-end intraday strategy backtest.
 - Ruff, formatting, import contracts, `ty`, documentation catalog, full pytest,
   and credential-free public CCXT smoke calls for all five intervals.
+
+## Deferred future extension — CoinGecko metadata
+
+CoinGecko can be added later if we need market-wide capitalization, categories,
+dominance, or trending metadata that exchange APIs do not provide. Treat it as
+discovery and enrichment only: resolve assets by CoinGecko ID because tickers are
+ambiguous, cache aggressively within the provider's limits, and verify listing,
+liquidity, candles, funding, and open interest on the target exchange before any
+analysis or backtest uses a candidate. CoinGecko must not replace venue candles,
+account state, or fill truth.
