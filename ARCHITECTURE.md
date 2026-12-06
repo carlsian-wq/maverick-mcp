@@ -58,12 +58,14 @@ Each domain follows the same forward-only layer order: `types.py` ->
 enter only through `platform/`.
 
 - `market_data/`: quote/history/fundamentals/market-overview reads, backed
-  by `yfinance` (no API key required). Market movers come from finviz,
-  falling back to a `yfinance` batch scan. When a symbol shaped like a
-  dotted class share (`BRK.B`: one to five letters, a dot, one letter)
-  returns no data, `YFinanceFetcher` retries it once with Yahoo's dash
-  spelling (`BRK-B`). A symbol that returns data is never rewritten, so
-  exchange suffixes such as `VOD.L` keep working.
+  by `yfinance` (no API key required). With the `[crypto]` extra, canonical
+  CCXT spot symbols (`EXCHANGE:BASE/QUOTE`, e.g. `BINANCE:BTC/USDT`) are
+  routed to public exchange endpoints for quotes and UTC daily OHLCV. Market
+  movers come from finviz, falling back to a `yfinance` batch scan. When a
+  symbol shaped like a dotted class share (`BRK.B`: one to five letters, a
+  dot, one letter) returns no data, `YFinanceFetcher` retries it once with
+  Yahoo's dash spelling (`BRK-B`). A symbol that returns data is never
+  rewritten, so exchange suffixes such as `VOD.L` keep working.
 - `technical/`: RSI, MACD, support/resistance, and full technical analysis
   built on `market_data`'s price history.
 - `screening/`: Maverick bullish, bearish, and supply/demand screens;
@@ -81,7 +83,9 @@ enter only through `platform/`.
 Extras degrade gracefully: with `[backtesting]`/`[research]` not installed,
 each domain's `tools.register()` logs one warning and registers zero tools
 instead of raising, so a base install still boots and serves the other
-domains normally.
+domains normally. The `[crypto]` extra adds no tools; its lazy `ccxt` import
+only affects exchange-qualified requests, which report the install command
+when the package is absent.
 
 ## Server Assembly
 
@@ -131,11 +135,12 @@ returned to the client labeled as data, never blended into instructions.
 - PostgreSQL is supported via `DATABASE_URL`/`POSTGRES_URL` for larger local
   datasets.
 - Every domain that owns tables calls `platform.db.ensure_schema`, which
-  creates missing tables, and adds missing nullable columns to existing
-  ones, idempotently on first use. There is no migration framework (Alembic
-  was legacy-only and did not carry over); schema changes are additive
-  (`create_all` plus `ALTER TABLE ... ADD COLUMN`), and a missing
-  non-nullable or constrained column is skipped with a warning.
+  creates missing tables and adds missing nullable columns to existing ones,
+  idempotently on first use. There is no general migration framework (Alembic
+  was legacy-only and did not carry over). A missing non-nullable or
+  constrained column is skipped with a warning. Market data additionally owns
+  a targeted PostgreSQL widening migration for legacy daily-bar precision,
+  fractional volume, and exchange-qualified symbol lengths.
 - Redis is optional (`REDIS_HOST` presence enables it). With Redis disabled
   the cache runs an in-memory tier, then SQLite; with Redis enabled there is
   no SQLite tier, and an unreachable Redis degrades to the memory tier alone.
@@ -160,7 +165,9 @@ cannot replace a newer reservation's snapshot. Incomplete or failed responses
 preserve the previous snapshot and freshness, and a later request can retry.
 
 Daily history selects the exchange calendar and timezone for `.L`, `.T`, `.TO`,
-`.AX`, `.HK`, and `.DE`. US symbols use NYSE sessions. Other exchange suffixes
+`.AX`, `.HK`, and `.DE`. US symbols use NYSE sessions. Yahoo crypto pairs and
+CCXT spot symbols use every UTC calendar date, including weekends; the current
+UTC date is provisional until the next UTC date. Other exchange suffixes
 return an unsupported-calendar error before fetching or reserving a generation;
 quote and fundamentals lookups do not use this calendar restriction.
 

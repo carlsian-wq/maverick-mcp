@@ -423,9 +423,10 @@ MCP server is built in and needs no configuration.
 
 ## OpenCode
 
-Config lives at `~/.config/opencode/opencode.json` (global) or `opencode.json`
-in the project root; project config wins on conflicting keys. Servers go under
-the `mcp` key, and each entry sets `type` to `remote` or `local`.
+Config lives at `~/.config/opencode/opencode.jsonc` (global) or
+`opencode.jsonc` in the project root; JSON files are also supported. Project
+config wins on conflicting keys. In OpenCode V2, servers go under
+`mcp.servers`, and each entry sets `type` to `remote` or `local`.
 
 Remote (Streamable HTTP):
 
@@ -433,55 +434,61 @@ Remote (Streamable HTTP):
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "maverick-mcp": {
-      "type": "remote",
-      "url": "http://localhost:8003/mcp",
-      "enabled": true
+    "servers": {
+      "maverick-mcp": {
+        "type": "remote",
+        "url": "http://localhost:8003/mcp",
+        "protocol": "2026-07-28"
+      }
     }
   }
 }
 ```
 
 Local (STDIO). Note that `command` is a single array holding the executable and
-all of its arguments, unlike the `command` plus `args` split most clients use:
+all of its arguments, unlike the `command` plus `args` split most clients use.
+The `--directory` argument anchors `.env` discovery and the default SQLite
+paths at the checkout when OpenCode launches the server from another project.
+The `--no-sync` argument keeps the long-running client from rebuilding the
+editable package or locking its executable during later development edits:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "maverick-mcp": {
-      "type": "local",
-      "command": [
-        "uv",
-        "run",
-        "--directory",
-        "/path/to/maverick-mcp",
-        "python",
-        "-m",
-        "maverick.server",
-        "--transport",
-        "stdio"
-      ],
-      "enabled": true
+    "servers": {
+      "maverick-mcp": {
+        "type": "local",
+        "command": [
+          "uv",
+          "run",
+          "--no-sync",
+          "--directory",
+          "/path/to/maverick-mcp",
+          "maverick-mcp",
+          "--transport",
+          "stdio"
+        ],
+        "protocol": "2026-07-28"
+      }
     }
   }
 }
 ```
 
-`opencode mcp list` shows connection status. OpenCode counts MCP tools against
-the model's context, so enable only the servers you need.
+Use an absolute path to `uv` if its user installation directory is not on
+`PATH`. Set `disabled` to `true` to keep an entry configured but disconnected.
+The explicit protocol avoids an initialize-handshake failure with FastMCP
+4.1.3; remove it only after verifying a newer server's automatic negotiation.
+
+`opencode mcp list` shows connection status. Config changes apply live; use
+`/reload` if an existing session needs an explicit reload. OpenCode counts MCP
+tools against the model's context, so enable only the servers you need.
 
 > [!NOTE]
-> **Version:** this section targets stable OpenCode 1.x, verified against
-> `1.18.32` (the published `latest`) on 2026-09-26 --
-> [stable MCP docs](https://opencode.ai/docs/mcp-servers).
->
-> OpenCode 2.0 is in beta -- [v2 MCP docs](https://opencode.ai/v2/docs/mcp-servers),
-> [migration guide](https://opencode.ai/v2/docs/migrate-v1). The v2 schema
-> differs: servers nest under `mcp.servers`, and `enabled` is replaced by
-> `disabled`. Stable 1.x reads that form too from 1.18.24 on; 1.18.23 and
-> earlier reject it with a config validation error. The schema above is the
-> one the stable docs describe, so use it unless you are running the 2.0 beta.
+> **Version:** this section targets OpenCode V2 and was verified with OpenCode
+> `2.4.3` and FastMCP `4.1.3` on 2026-12-05 using the
+> [current MCP docs](https://opencode.ai/docs/mcp-servers).
 
 ## Any Other Client
 

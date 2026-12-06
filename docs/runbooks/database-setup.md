@@ -19,8 +19,9 @@ make dev-stdio   # or: make dev
 ```
 
 The database file (or configured PostgreSQL database) is created and
-populated with schema on first tool call. There is no migration framework;
-schema changes are additive, and there is nothing to run manually.
+populated with schema on first tool call. There is no general migration
+framework; schema changes are additive except for targeted, value-preserving
+column widening. There is nothing to run manually.
 
 ## Default SQLite
 
@@ -91,7 +92,8 @@ removed at the v1.0.0 cutover (see
 [`migrating-to-v1.md`](migrating-to-v1.md)). The current server has no
 pre-seeded universe:
 
-- Market data (quotes, price history, fundamentals) comes from `yfinance` on
+- Market data (quotes, price history, fundamentals) comes from public Yahoo
+  Finance and, with the `crypto` extra, public CCXT exchange endpoints on
   demand, with no API key required. Calling `market_data_get_price_history`
   or `market_data_get_price_history_batch` for a ticker registers that symbol
   in the local `md_stocks` table as a side effect. `market_data_get_quote`
@@ -170,8 +172,16 @@ quote and fundamentals lookups still pass through to Yahoo Finance. Additional
 exchanges need a verified calendar mapping before history can validate their
 completed sessions.
 
+Yahoo crypto pairs such as `BTC-USD`, and canonical CCXT spot symbols such as
+`BINANCE:BTC/USDT`, use every UTC calendar date instead of NYSE sessions. The
+CCXT extra is optional and loaded only for exchange-qualified requests. CCXT
+history is daily-only, paginated in UTC, and uses an exclusive provider end
+date before being stored in the same `md_price_bars` table as equity history.
+Public spot quotes and candles require no exchange credentials.
+
 The current date in the selected exchange timezone remains provisional, even
-after the scheduled close; a later-date refresh can mark it fresh. Leading
+after the scheduled close; a later-date refresh can mark it fresh. For crypto,
+this means the current UTC date remains provisional until the next UTC date. Leading
 pre-listing gaps are accepted. Absent leading dates are not memoized, so a
 request starting before listing may fetch again.
 Without previously stored prices, a leading provider omission cannot be
@@ -191,3 +201,11 @@ Two nullable columns, `history_refreshed_at` and `history_generation`, are added
 to `md_stocks` through the existing additive schema setup. Old bars and company
 metadata remain intact until a complete refresh succeeds. No portfolio,
 watchlist, or journal tables are rewritten by this change.
+
+Daily OHLC prices and volume use 38-digit numeric columns with 18 decimal
+places, preserving low-priced crypto and fractional base-asset volume. Integral
+stock volumes remain integers in tool payloads. Existing PostgreSQL tables are
+widened automatically on market-data service startup, including the
+`md_stocks.symbol` column from 20 to 64 characters. This value-preserving type
+change does not delete or replace user rows. SQLite accepts the wider values
+without a table rebuild.

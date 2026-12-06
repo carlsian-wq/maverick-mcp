@@ -193,3 +193,120 @@ async def test_injected_calendar_overrides_symbol_and_defines_local_date(engine)
     assert (await instance.get_price_history("CUSTOM.XX", day, day)).Close.tolist() == [
         110
     ]
+
+
+async def test_yahoo_crypto_history_includes_weekends_and_uses_cache(engine):
+    days = [date(2026, 11, 1) + timedelta(days=offset) for offset in range(7)]
+    provider = AsyncMock()
+    provider.history.return_value = bars(days)
+    instance = make_service(engine, provider, datetime(2026, 12, 5, tzinfo=UTC))
+
+    result = await instance.get_price_history("btc-usd", days[0], days[-1])
+
+    assert list(result.index.date) == days
+    await instance.get_price_history("BTC-USD", days[0], days[-1])
+    provider.history.assert_awaited_once_with(
+        "BTC-USD", days[0], days[-1] + timedelta(days=1)
+    )
+
+
+async def test_crypto_request_repairs_legacy_weekday_only_snapshot(engine):
+    days = [date(2026, 11, 1) + timedelta(days=offset) for offset in range(7)]
+    provider = AsyncMock()
+    provider.history.side_effect = [bars(days[1:6], 100), bars(days, 110)]
+    instance = make_service(
+        engine,
+        provider,
+        datetime(2026, 12, 5, tzinfo=UTC),
+        calendar=mcal.get_calendar("NYSE"),
+    )
+    await instance.get_price_history("BTC-USD", days[0], days[-1])
+    assert instance._read_range("BTC-USD", days[0], days[-1]).index.size == 5
+
+    instance._calendar = None
+    result = await instance.get_price_history("BTC-USD", days[0], days[-1])
+
+    assert list(result.index.date) == days
+    assert result.Close.tolist() == [110] * 7
+    assert provider.history.await_count == 2
+    assert provider.history.call_args.args == (
+        "BTC-USD",
+        days[0],
+        days[-1] + timedelta(days=1),
+    )
+
+
+async def test_crypto_today_is_provisional_until_the_next_utc_date(engine):
+    day = date(2026, 7, 14)
+    now = [datetime(2026, 7, 14, 0, 30, tzinfo=UTC)]
+    provider = AsyncMock()
+    provider.history.side_effect = [
+        bars([day], 100),
+        bars([day], 105),
+        bars([day], 110),
+    ]
+    instance = make_service(engine, provider, now[0])
+    instance._clock = lambda: now[0]
+
+    await instance.get_price_history("BTC-USD", day, day)
+    result = await instance.get_price_history("BTC-USD", day, day)
+    assert result.Close.tolist() == [105]
+    with engine.connect() as connection:
+        freshness = connection.execute(
+            select(MD_STOCKS.c.history_refreshed_at)
+        ).scalar_one()
+    assert freshness is None
+
+    now[0] = datetime(2026, 7, 15, 0, 1, tzinfo=UTC)
+    assert (await instance.get_price_history("BTC-USD", day, day)).Close.tolist() == [
+        110
+    ]
+    with engine.connect() as connection:
+        assert (
+            connection.execute(select(MD_STOCKS.c.history_refreshed_at)).scalar_one()
+            is not None
+        )
+
+
+async def test_exchange_qualified_symbol_routes_quote_and_history_to_ccxt(engine):
+    days = [date(2026, 11, 1) + timedelta(days=offset) for offset in range(7)]
+    yahoo, ccxt = AsyncMock(), AsyncMock()
+    ccxt.info.return_value = {
+        "currentPrice": 101.0,
+        "previousClose": 100.0,
+        "volume": 12.5,
+    }
+    ccxt.history.return_value = bars(days)
+    instance = make_service(engine, yahoo, datetime(2026, 12, 5, tzinfo=UTC), ccxt=ccxt)
+    instance._cache.get.return_value = None
+
+    quote = await instance.get_quote("binance:btc/usdt")
+    result = await instance.get_price_history("BINANCE:BTC/USDT", days[0], days[-1])
+
+    assert quote.symbol == "BINANCE:BTC/USDT"
+    assert quote.volume == 12.5
+    assert list(result.index.date) == days
+    yahoo.info.assert_not_awaited()
+    yahoo.history.assert_not_awaited()
+    ccxt.info.assert_awaited_once_with("BINANCE:BTC/USDT")
+    ccxt.history.assert_awaited_once_with(
+        "BINANCE:BTC/USDT", days[0], days[-1] + timedelta(days=1)
+    )
+
+
+async def test_malformed_exchange_symbol_changes_no_cache_or_history_state(engine):
+    yahoo, ccxt = AsyncMock(), AsyncMock()
+    instance = make_service(engine, yahoo, datetime(2026, 12, 5, tzinfo=UTC), ccxt=ccxt)
+
+    with pytest.raises(ValueError, match="use EXCHANGE:BASE/QUOTE"):
+        await instance.get_quote("BINANCE:BTC-USDT")
+    with pytest.raises(ValueError, match="use EXCHANGE:BASE/QUOTE"):
+        await instance.get_price_history(
+            "BINANCE:BTC-USDT", date(2026, 11, 1), date(2026, 11, 7)
+        )
+
+    instance._cache.get.assert_not_awaited()
+    ccxt.info.assert_not_awaited()
+    ccxt.history.assert_not_awaited()
+    with engine.connect() as connection:
+        assert connection.execute(select(MD_STOCKS)).all() == []

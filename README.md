@@ -6,9 +6,10 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-MaverickMCP is an open-source stock market MCP server for stock analysis,
+MaverickMCP is an open-source market MCP server for stock and crypto analysis,
 portfolio tracking, and Python backtesting. It connects an AI assistant to
-Yahoo Finance data through `yfinance`, with no API key required for core tools.
+Yahoo Finance through `yfinance` and, with the optional crypto extra, public
+exchange spot data through CCXT. No API key is required for market data.
 The server runs on your computer and stores your portfolio, watchlists, and
 trade journal in a local database.
 
@@ -32,10 +33,11 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 The `v1.2.1` release has 38 core tools, 12 optional backtesting tools, and 3
 optional research tools.
 
-Daily history supports US stock symbols and the exchange suffixes `.L`, `.T`,
-`.TO`, `.AX`, `.HK`, and `.DE`. Other exchange suffixes return a calendar error
-for history and tools that depend on it. Quote and fundamentals lookups still
-use the symbols accepted by Yahoo Finance. See the
+Daily stock history supports US symbols and the exchange suffixes `.L`, `.T`,
+`.TO`, `.AX`, `.HK`, and `.DE`. Yahoo crypto pairs such as `BTC-USD` use a 24/7
+UTC calendar. With the `crypto` extra, canonical spot pairs such as
+`BINANCE:BTC/USDT` use public CCXT exchange data. Other stock exchange suffixes
+return a calendar error for history and tools that depend on it. See the
 [history coverage and freshness guide](docs/runbooks/database-setup.md#adjusted-history-freshness).
 
 ## Quick start
@@ -55,10 +57,10 @@ uv sync
 cp .env.example .env
 ```
 
-Second, add optional packages if you need backtesting or research.
+Second, add optional packages for backtesting, research, or public CCXT crypto data.
 
 ```bash
-uv sync --extra backtesting --extra research
+uv sync --extra backtesting --extra research --extra crypto
 ```
 
 Third, connect your MCP client using the command below. Replace the path with
@@ -131,7 +133,7 @@ The image stores them at `/data/maverick.db` and `/data/maverick_cache.db` and
 runs as user 1000. A bind-mounted directory must be writable by that user.
 For PostgreSQL, set `DATABASE_URL` explicitly. The `POSTGRES_URL` fallback
 does not override the image's `DATABASE_URL` default.
-The image includes both optional packages.
+The image includes the backtesting, research, and crypto extras.
 
 If you used an older container, back up its databases under `/app` before
 removing it. See [Docker data storage and migration](docs/runbooks/database-setup.md#docker-data-storage)
@@ -150,11 +152,20 @@ trade is a local record and does not submit an order to a broker.
 | --- | --- |
 | `market_data_get_price_history` | OHLCV price history for a ticker, stored locally and refreshed on access. |
 | `market_data_get_price_history_batch` | Price history for multiple tickers at once. |
-| `market_data_get_quote` | A single quote, cached briefly. Returns an error when Yahoo has no price for the ticker (delisted or unknown). |
-| `market_data_get_stock_fundamentals` | Valuation, financials, and trading stats. |
+| `market_data_get_quote` | A single quote, cached briefly. Returns an error when the selected provider has no usable price. |
+| `market_data_get_stock_fundamentals` | Valuation, financials, and trading stats from Yahoo Finance. |
 | `market_data_get_market_overview` | Indices, sector performance, top movers, and volatility. |
 | `market_data_get_chart_links` | Static external chart links for a ticker. |
 | `market_data_clear_market_cache` | Clear cached quotes (mutates cache state). |
+
+Yahoo crypto symbols use their normal `BASE-QUOTE` form, such as `BTC-USD`.
+CCXT requests must be explicit canonical spot symbols in `EXCHANGE:BASE/QUOTE`
+form, such as `BINANCE:BTC/USDT` or `KRAKEN:ETH/USD`. Quotes and daily OHLCV
+use the same tools and local cache as stocks. CCXT support is daily-only,
+public, and credential-free; it does not read exchange API keys, place orders,
+or add tools. Without the `crypto` extra, Yahoo symbols continue to work and an
+exchange-qualified request returns an install instruction for
+`uv sync --extra crypto`.
 
 ### Technical analysis
 
@@ -270,6 +281,7 @@ and prices needed for a request.
 
 - "Get RSI and MACD for NVDA, then show the observed price range for the last 90 days."
 - "Fetch one year of AAPL and MSFT price history, then run the bullish screen."
+- "Get BINANCE:BTC/USDT daily history for November 2026 and its current quote."
 - "List my watchlists and show my portfolio with current prices."
 - "Backtest the SMA crossover strategy on SPY from January 1, 2024 to January 1, 2025."
 
@@ -279,11 +291,12 @@ Installing the backtesting extra also adds `run_backtest_workflow`. The
 
 ## Common questions
 
-### Does the Yahoo Finance connection need an API key?
+### Do market-data connections need API keys?
 
-No. Core market data uses `yfinance`. Data availability and delays depend on
-Yahoo Finance, and requests can fail or be rate limited. Market movers use
-finviz. Neither source is an execution feed for placing orders.
+No. Yahoo Finance data uses `yfinance`; optional exchange data uses public CCXT
+spot endpoints without credentials. Data availability and delays depend on the
+selected provider, and requests can fail or be rate limited. Market movers use
+finviz. These sources are not execution feeds for placing orders.
 
 ### Why does stock screening return no results?
 
@@ -308,7 +321,7 @@ See [client troubleshooting](docs/runbooks/mcp-clients.md).
 Install the development tools and optional packages before running all checks.
 
 ```bash
-uv sync --extra dev --extra backtesting --extra research
+uv sync --extra dev --extra backtesting --extra research --extra crypto
 make test
 make lint
 make typecheck
@@ -333,6 +346,7 @@ for vulnerability reports.
 
 MaverickMCP uses [FastMCP](https://github.com/jlowin/fastmcp),
 [yfinance](https://github.com/ranaroussi/yfinance),
+[CCXT](https://github.com/ccxt/ccxt),
 [vectorbt](https://github.com/polakowo/vectorbt), and
 [LangGraph](https://github.com/langchain-ai/langgraph). The project is licensed
 under the [MIT License](LICENSE).

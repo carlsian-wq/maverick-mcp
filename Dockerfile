@@ -22,19 +22,18 @@ ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
 WORKDIR /app
 
 # Install the dependencies first, without the project, so this layer stays
-# cached until pyproject.toml or uv.lock changes. Ships the backtesting and
-# research extras so the image has the full tool surface out of the box;
-# drop --extra backtesting --extra research for a smaller, core-only image.
+# cached until pyproject.toml or uv.lock changes. Ships all optional extras;
+# drop the --extra flags for a smaller, core-only image.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-editable --no-install-project \
-    --extra backtesting --extra research
+    --extra backtesting --extra research --extra crypto
 
 # Then install the project itself as a regular (non-editable) package.
 # README.md is copied here, not above, because the package metadata needs
 # it and a README edit must not invalidate the dependency layer.
 COPY README.md ./
 COPY maverick ./maverick
-RUN uv sync --frozen --no-dev --no-editable --extra backtesting --extra research
+RUN uv sync --frozen --no-dev --no-editable --extra backtesting --extra research --extra crypto
 
 
 FROM python:3.12-slim

@@ -1,17 +1,22 @@
 """Tests for maverick.market_data.data."""
 
 from datetime import date
+from decimal import Decimal
 from typing import cast
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, Numeric, String, func, select
 from sqlalchemy.orm import sessionmaker
 
 from maverick.market_data.data import (
+    MD_PRICE_BARS,
     MD_STOCKS,
     METADATA,
+    _read_volume,
     cached_date_range,
+    ensure_market_data_schema,
     get_or_create_stock,
     list_symbols,
     read_price_range,
@@ -219,3 +224,76 @@ def test_duplicate_input_dates_use_last_bar_and_count_once(factory):
     with session_scope(factory) as session:
         result = read_price_range(session, "AAPL", dates[0].date(), dates[0].date())
     assert result.Close.tolist() == [101.5]
+
+
+def test_low_priced_crypto_and_fractional_volume_round_trip(factory):
+    close = Decimal("0.000000012345678901")
+    volume = Decimal("123.456789012345678901")
+    frame = pd.DataFrame(
+        {
+            "Open": [close],
+            "High": [close],
+            "Low": [close],
+            "Close": [close],
+            "Volume": [volume],
+        },
+        index=pd.DatetimeIndex(["2026-11-01"], name="Date"),
+    )
+    with session_scope(factory) as session:
+        write_price_bars(session, "BINANCE:SHIB/USDT", frame)
+    with session_scope(factory) as session:
+        result = read_price_range(
+            session, "BINANCE:SHIB/USDT", date(2026, 11, 1), date(2026, 11, 1)
+        )
+
+    assert result.Close.iloc[0] == float(close)
+    assert result.Volume.iloc[0] == float(volume)
+    assert isinstance(result.Volume.iloc[0], float)
+    for name in ("open", "high", "low", "close", "volume"):
+        column_type = MD_PRICE_BARS.c[name].type
+        assert isinstance(column_type, Numeric)
+        assert (column_type.precision, column_type.scale) == (38, 18)
+    symbol_type = MD_STOCKS.c.symbol.type
+    assert isinstance(symbol_type, String)
+    assert symbol_type.length == 64
+
+
+def test_integral_volume_output_does_not_round_through_float():
+    value = Decimal("9007199254740993")  # One greater than 2**53.
+    result = _read_volume(value)
+    assert result == 9_007_199_254_740_993
+    assert isinstance(result, int)
+
+
+def test_postgresql_legacy_daily_bar_columns_are_widened(monkeypatch):
+    from maverick.market_data import data as data_module
+
+    engine = MagicMock()
+    engine.dialect.name = "postgresql"
+    monkeypatch.setattr(data_module, "ensure_schema", lambda engine, metadata: False)
+
+    class Inspector:
+        def get_columns(self, table):
+            if table == "md_stocks":
+                return [{"name": "symbol", "type": String(20)}]
+            return [
+                {
+                    "name": name,
+                    "type": BigInteger() if name == "volume" else Numeric(12, 4),
+                }
+                for name in ("open", "high", "low", "close", "volume")
+            ]
+
+    monkeypatch.setattr(data_module, "inspect", lambda engine: Inspector())
+    connection = engine.begin.return_value.__enter__.return_value
+
+    assert ensure_market_data_schema(engine) is True
+
+    statements = [call.args[0] for call in connection.exec_driver_sql.call_args_list]
+    assert statements[0] == (
+        "ALTER TABLE md_stocks ALTER COLUMN symbol TYPE VARCHAR(64)"
+    )
+    assert statements[1:] == [
+        f"ALTER TABLE md_price_bars ALTER COLUMN {name} TYPE NUMERIC(38,18)"
+        for name in ("open", "high", "low", "close", "volume")
+    ]

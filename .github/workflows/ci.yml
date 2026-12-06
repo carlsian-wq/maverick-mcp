@@ -69,8 +69,8 @@ jobs:
         # ty statically resolves imports on every code path regardless of
         # the runtime lazy-import guard, so it needs these packages
         # installed even though they never import eagerly at module load
-        # time on a base install.
-        run: uv sync --extra dev --extra backtesting --extra research --frozen
+        # time on a base install. The crypto extra resolves the lazy ccxt import.
+        run: uv sync --extra dev --extra backtesting --extra research --extra crypto --frozen
       # Runs over the maverick/ package, the tests/ suite, and the evals/
       # trace tooling. Legacy maverick_mcp/ was deleted at the Phase 8
       # cutover, so this is the whole codebase's type-check gate; any
@@ -94,8 +94,9 @@ jobs:
         # backtesting` pulls in vectorbt/numba/scikit-learn/scipy: the
         # `tests/backtesting` tree imports them at collection time.
         # `--extra research` pulls in langchain-*/langgraph/exa-py: the
-        # `tests/research` tree imports them at collection time.
-        run: uv sync --extra dev --extra backtesting --extra research --frozen
+        # `tests/research` tree imports them at collection time. The crypto
+        # extra covers the optional CCXT provider's installed-package path.
+        run: uv sync --extra dev --extra backtesting --extra research --extra crypto --frozen
       - name: Run unit tests
         run: |
           uv run pytest \

@@ -34,6 +34,7 @@ def verify_core_wheel_installation() -> None:
     for module in (
         "vectorbt",
         "sklearn",
+        "ccxt",
         "langgraph",
         "exa_py",
         "langchain_core",

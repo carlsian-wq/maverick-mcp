@@ -12,9 +12,15 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
 from maverick.market_data.config import MarketDataSettings, get_market_data_settings
+from maverick.market_data.crypto import (
+    CCXTFetcher,
+    default_calendar,
+    is_ccxt_symbol,
+    parse_ccxt_symbol,
+)
 from maverick.market_data.data import (
-    METADATA,
     commit_history_snapshot,
+    ensure_market_data_schema,
     lock_history_state,
     read_price_range,
     reserve_history_generation,
@@ -35,36 +41,12 @@ from maverick.market_data.types import (
     fear_level_from_vix,
 )
 from maverick.platform.cache import Cache, generate_cache_key
-from maverick.platform.db import ensure_schema, read_only_session_scope, session_scope
+from maverick.platform.db import read_only_session_scope, session_scope
 
 _MOVER_KINDS = ("gainers", "losers", "most_active")
 _DEFAULT_HISTORY_LOOKBACK_DAYS = 365
 _HISTORY_REFRESH_INTERVAL = timedelta(hours=24)
 _MARKET_TIMEZONE = ZoneInfo("America/New_York")
-_CALENDAR_BY_SUFFIX = {
-    "L": "LSE",
-    "T": "JPX",
-    "TO": "TSX",
-    "AX": "ASX",
-    "HK": "HKEX",
-    "DE": "XETR",
-}
-
-
-def _default_calendar(symbol: str) -> Any:
-    """Resolve supported Yahoo exchange suffixes; US/class-share symbols use NYSE."""
-    import pandas_market_calendars as mcal
-
-    _, separator, suffix = symbol.rpartition(".")
-    if not separator or suffix in {"A", "B"}:
-        return mcal.get_calendar("NYSE")
-    if suffix not in _CALENDAR_BY_SUFFIX:
-        raise ValueError(
-            f"Unsupported daily-history calendar for {symbol} (.{suffix}); "
-            "a matching trading calendar is required. Quotes and fundamentals "
-            "remain available."
-        )
-    return mcal.get_calendar(_CALENDAR_BY_SUFFIX[suffix])
 
 
 def _to_plain_date(value: Any) -> date:
@@ -92,13 +74,13 @@ def _quote_from_info(symbol: str, info: dict[str, Any]) -> Quote:
     prev_close = info.get("previousClose") or price
     change = price - prev_close
     change_percent = (change / prev_close * 100) if prev_close else 0.0
-    volume = info.get("volume") or info.get("regularMarketVolume") or 0
+    volume = float(info.get("volume") or info.get("regularMarketVolume") or 0)
     return Quote(
         symbol=symbol,
         price=float(price),
         change=float(change),
         change_percent=float(change_percent),
-        volume=int(volume),
+        volume=int(volume) if volume.is_integer() else volume,
         timestamp=datetime.now(UTC).isoformat(),
     )
 
@@ -193,16 +175,18 @@ class MarketDataService:
         settings: MarketDataSettings | None = None,
         calendar: Any = None,
         clock: Callable[[], datetime] | None = None,
+        ccxt: CCXTFetcher | None = None,
     ) -> None:
         self._engine = engine
         self._cache = cache
         self._yf = yf
+        self._ccxt = ccxt or CCXTFetcher()
         self._movers = movers
         self._settings = settings or get_market_data_settings()
         self._calendar = calendar
         self._clock = clock or (lambda: datetime.now(UTC))
         self._session_factory = sessionmaker(bind=engine)
-        ensure_schema(engine, METADATA)
+        ensure_market_data_schema(engine)
 
     @property
     def settings(self) -> MarketDataSettings:
@@ -314,11 +298,14 @@ class MarketDataService:
         until a later date's refresh, conservatively including after hours.
         """
         symbol = symbol.upper()
+        ccxt = is_ccxt_symbol(symbol)
+        if ccxt:
+            parse_ccxt_symbol(symbol)
         now = self._clock().astimezone(UTC)
         calendar = (
             self._calendar
             if self._calendar is not None
-            else await asyncio.to_thread(_default_calendar, symbol)
+            else await asyncio.to_thread(default_calendar, symbol)
         )
         today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
         resolved_end = end or today
@@ -340,7 +327,8 @@ class MarketDataService:
                 sessions = await asyncio.to_thread(
                     self._trading_days, refresh.start, refresh.end, calendar
                 )
-                frame = await self._yf.history(
+                provider = self._ccxt if ccxt else self._yf
+                frame = await provider.history(
                     symbol, refresh.start, refresh.end + timedelta(days=1)
                 )
                 if frame.empty and not refresh.cached_dates:
@@ -369,12 +357,15 @@ class MarketDataService:
 
     async def get_quote(self, symbol: str) -> Quote:
         symbol = symbol.upper()
+        if is_ccxt_symbol(symbol):
+            parse_ccxt_symbol(symbol)
+        provider = self._ccxt if is_ccxt_symbol(symbol) else self._yf
         cache_key = generate_cache_key("md_quote", symbol=symbol)
         cached = await self._cache.get(cache_key)
         if cached is not None:
             return Quote(**cached)
 
-        info = await self._yf.info(symbol)
+        info = await provider.info(symbol)
         quote = _quote_from_info(symbol, info)
         await self._cache.set(
             cache_key, quote.model_dump(), ttl=self._settings.quote_ttl_seconds

@@ -2,14 +2,14 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 
 import pandas as pd
 from sqlalchemy import (
-    BigInteger,
     Column,
     Date,
     DateTime,
+    Engine,
     ForeignKey,
     Integer,
     MetaData,
@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     insert,
+    inspect,
     select,
     update,
 )
@@ -28,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maverick.market_data.types import PRICE_COLUMNS, HistoryState
+from maverick.platform.db import ensure_schema
 
 METADATA = MetaData()
 
@@ -35,7 +37,7 @@ MD_STOCKS = Table(
     "md_stocks",
     METADATA,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("symbol", String(20), nullable=False, unique=True, index=True),
+    Column("symbol", String(64), nullable=False, unique=True, index=True),
     Column("company_name", String(255), nullable=True),
     Column("history_refreshed_at", DateTime(timezone=True), nullable=True),
     Column("history_generation", Integer, nullable=True),
@@ -47,19 +49,61 @@ MD_PRICE_BARS = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("stock_id", Integer, ForeignKey("md_stocks.id"), nullable=False),
     Column("date", Date, nullable=False),
-    Column("open", Numeric(12, 4), nullable=False),
-    Column("high", Numeric(12, 4), nullable=False),
-    Column("low", Numeric(12, 4), nullable=False),
-    Column("close", Numeric(12, 4), nullable=False),
-    Column("volume", BigInteger, nullable=False),
+    Column("open", Numeric(38, 18), nullable=False),
+    Column("high", Numeric(38, 18), nullable=False),
+    Column("low", Numeric(38, 18), nullable=False),
+    Column("close", Numeric(38, 18), nullable=False),
+    Column("volume", Numeric(38, 18), nullable=False),
     UniqueConstraint("stock_id", "date", name="md_price_bars_stock_date_unique"),
 )
+
+
+def ensure_market_data_schema(engine: Engine) -> bool:
+    """Create daily-bar tables and safely widen legacy PostgreSQL columns.
+
+    SQLite's dynamic numeric storage accepts the new precision without a table
+    rebuild. PostgreSQL needs explicit ``ALTER COLUMN TYPE`` statements for the
+    old four-decimal prices, integer volume, and 20-character symbol columns.
+    """
+    created = ensure_schema(engine, METADATA)
+    if engine.dialect.name != "postgresql":
+        return created
+
+    inspector = inspect(engine)
+    alterations: list[str] = []
+    stocks = {column["name"]: column for column in inspector.get_columns("md_stocks")}
+    if getattr(stocks["symbol"]["type"], "length", None) != 64:
+        alterations.append("ALTER TABLE md_stocks ALTER COLUMN symbol TYPE VARCHAR(64)")
+    bars = {column["name"]: column for column in inspector.get_columns("md_price_bars")}
+    for name in ("open", "high", "low", "close", "volume"):
+        column_type = bars[name]["type"]
+        if (
+            not isinstance(column_type, Numeric)
+            or column_type.precision != 38
+            or column_type.scale != 18
+        ):
+            alterations.append(
+                f"ALTER TABLE md_price_bars ALTER COLUMN {name} TYPE NUMERIC(38,18)"
+            )
+    if alterations:
+        with engine.begin() as connection:
+            for statement in alterations:
+                connection.exec_driver_sql(statement)
+    return created or bool(alterations)
 
 
 def _to_date(value: pd.Timestamp) -> date:
     """Normalize a DataFrame index entry to a tz-naive ``date``."""
     timestamp = value.tz_localize(None) if value.tzinfo is not None else value
     return timestamp.date()
+
+
+def _read_volume(value: Any) -> int | float:
+    """Keep stock volumes integral while retaining fractional crypto amounts."""
+    number = Decimal(str(value))
+    if number.is_finite() and number == number.to_integral_value():
+        return int(number)
+    return float(number)
 
 
 def _empty_price_frame() -> pd.DataFrame:
@@ -158,7 +202,7 @@ def read_price_range(
             "High": [float(row.high) for row in rows],
             "Low": [float(row.low) for row in rows],
             "Close": [float(row.close) for row in rows],
-            "Volume": [int(row.volume) for row in rows],
+            "Volume": [_read_volume(row.volume) for row in rows],
         },
         index=index,
     )
@@ -181,7 +225,7 @@ def write_price_bars(session: Session, symbol: str, df: pd.DataFrame) -> int:
             "stock_id": stock_id,
             "date": bar_date,
             **{name.lower(): Decimal(str(row[name])) for name in PRICE_COLUMNS[:-1]},
-            "volume": int(row["Volume"]),
+            "volume": Decimal(str(row["Volume"])),
         }
     dialect = session.get_bind().dialect.name
     if dialect in ("sqlite", "postgresql"):

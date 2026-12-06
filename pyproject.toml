@@ -60,6 +60,9 @@ research = [
     "langgraph>=1.2.11",
     "exa-py>=2.13.0",
 ]
+crypto = [
+    "ccxt>=4.5.0",
+]
 
 [project.scripts]
 maverick-mcp = "maverick.server.app:main"
@@ -115,6 +118,7 @@ include = [
     "CONTRIBUTING.md",
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
+    "CHANGELOG.md",
     "Dockerfile",
     "docker-compose.yml",
     ".dockerignore",
@@ -206,7 +210,7 @@ type = "layers"
 layers = [
     "maverick.market_data.tools",
     "maverick.market_data.service",
-    "maverick.market_data.data | maverick.market_data.fetchers",
+    "maverick.market_data.data | maverick.market_data.fetchers | maverick.market_data.crypto",
     "maverick.market_data.config",
     "maverick.market_data.types",
 ]

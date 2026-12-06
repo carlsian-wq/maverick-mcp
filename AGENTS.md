@@ -8,9 +8,9 @@ in `docs/`, mapped by `docs/INDEX.md`.
 ## Project Overview
 
 MaverickMCP is a personal-use FastMCP server for local financial analysis in
-any MCP client. It provides stock data, technical analysis, screening,
-portfolio tracking, backtesting, research, watchlists, a trade journal, and a
-risk dashboard.
+any MCP client. It provides stock and public crypto data, technical analysis,
+screening, portfolio tracking, backtesting, research, watchlists, a trade
+journal, and a risk dashboard.
 
 This project is for educational and informational use only. It is not financial
 advice, tax advice, or a trading system.
@@ -30,6 +30,8 @@ config or a database forward from a pre-v1.0 install, read
 - `maverick/backtesting/`, `research/`: optional-extra domains
   (`[backtesting]`, `[research]`); each degrades to zero registered tools
   with one warning when its extra is absent.
+- `maverick/market_data/crypto.py`: optional public CCXT spot quotes and UTC
+  daily candles. The `[crypto]` extra adds no tools and no credential support.
 - `maverick/server/`: FastMCP assembly (`assembly.py`), the CLI entry point
   (`app.py`), and prompts (`prompts.py`). Nothing imports `maverick.server`.
 - `tests/`: primary pytest suite, mirroring the domain tree plus
@@ -66,7 +68,7 @@ Durable detail belongs in `docs/`.
 
 ```bash
 uv sync --extra dev                        # core + dev tooling
-uv sync --extra dev --extra backtesting --extra research  # full tool surface
+uv sync --extra dev --extra backtesting --extra research --extra crypto  # full surface
 
 make dev          # Streamable HTTP server on port 8003
 make dev-stdio    # STDIO transport (any local MCP client)

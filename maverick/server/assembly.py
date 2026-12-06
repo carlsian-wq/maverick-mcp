@@ -6,6 +6,7 @@ import maverick
 from maverick.backtesting import backtesting_extra_available
 from maverick.backtesting import tools as backtesting_tools
 from maverick.market_data import tools as market_data_tools
+from maverick.market_data.crypto import CCXTFetcher
 from maverick.market_data.fetchers import YFinanceFetcher, build_mover_fetcher
 from maverick.market_data.service import MarketDataService
 from maverick.platform.cache import Cache
@@ -57,8 +58,9 @@ def build_server() -> FastMCP:
     cache = Cache(settings.cache, redis_settings=settings.redis)
 
     yf = YFinanceFetcher(http_settings=settings.http)
+    ccxt = CCXTFetcher(http_settings=settings.http)
     movers = build_mover_fetcher(yf)
-    market_data = MarketDataService(engine, cache, yf, movers)
+    market_data = MarketDataService(engine, cache, yf, movers, ccxt=ccxt)
 
     screening = ScreeningService(engine, market_data)
     portfolio = PortfolioService(engine, market_data)

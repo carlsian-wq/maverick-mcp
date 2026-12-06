@@ -15,6 +15,7 @@ Status labels:
 | `../AGENTS.md` | current | agents | Canonical agent entry point. |
 | `../CLAUDE.md` | current | agents | Symlink to `../AGENTS.md`. Not a separate source of truth. |
 | `../README.md` | current | project | User-facing overview and quick start. |
+| `../CHANGELOG.md` | current | project | Reverse-chronological local setup, behavior, operations, and verification history. |
 | `../CONTRIBUTING.md` | current | project | Contributor workflow. |
 | `../SECURITY.md` | current | project | Vulnerability reporting and security guidance. |
 | `../CODE_OF_CONDUCT.md` | current | project | Community standards. |
@@ -49,8 +50,8 @@ Status labels:
 | `api/backtesting.md` | current | engineering | Backtesting API reference. |
 | `features/portfolio.md` | current | product/engineering | Portfolio persistence and cost-basis behavior. |
 | `features/deep-research.md` | current | engineering | Research agent behavior and configuration. |
-| `runbooks/mcp-clients.md` | current | operations | Transports and per-client MCP setup (Claude Desktop, Claude Code, VS Code, GitHub Copilot CLI, Codex CLI, Cursor, OpenCode, Antigravity CLI). Config verified against vendor docs and live CLIs 2026-09-26. |
-| `runbooks/database-setup.md` | current | operations | Database setup and schema creation (no migrations). |
+| `runbooks/mcp-clients.md` | current | operations | Transports and per-client MCP setup (Claude Desktop, Claude Code, VS Code, GitHub Copilot CLI, Codex CLI, Cursor, OpenCode, Antigravity CLI). OpenCode V2 config verified against current vendor docs and OpenCode 2.4.3/FastMCP 4.1.3 on 2026-12-05; other clients verified 2026-09-26. |
+| `runbooks/database-setup.md` | current | operations | Database setup, additive schema creation, targeted PostgreSQL widening, and daily-history calendars/freshness for stocks and crypto. |
 | `runbooks/self-contained-setup.md` | current | operations | Full local setup. |
 | `runbooks/migrating-to-v1.md` | current | operations | Config/database migration guide from pre-v1.0 installs. |
 | `runbooks/releasing.md` | current | operations | Owner-run publish sequence: PyPI, official MCP Registry, GHCR, third-party registries, `.mcpb` release asset. |

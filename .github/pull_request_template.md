@@ -183,7 +183,7 @@ print(result)
 **Environment considerations:**
 - [ ] No environment changes required
 - [ ] New environment variables needed (documented)
-- [ ] Database schema changes required (additive only; `ensure_schema` applies them, no migration framework)
+- [ ] Database schema changes required (prefer additive `ensure_schema`; document any targeted type-widening migration)
 - [ ] Cache invalidation needed
 
 **Rollback plan:**
