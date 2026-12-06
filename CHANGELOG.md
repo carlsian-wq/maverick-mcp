@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-06 — Grok Build uses the read-only exchange account servers
+
+**Project:** `maverick-mcp`
+**When:** 2026-12-06 13:05 PST
+**Summary:** Grok Build on this host now launches the read-only `hyperliquid` and `bitunix` MCP servers from the local checkout. The 56-tool `maverick-mcp` server stays on OpenCode and is not the closed-trade tape.
+
+**Details:**
+- Added `[mcp_servers.hyperliquid]` and `[mcp_servers.bitunix]` to `%USERPROFILE%\.grok\config.toml`. Both use the absolute `uv.exe` with `run --no-sync --directory` pointed at this checkout, `cwd` set to the same directory, and `startup_timeout_sec` 120. `cwd` is what lets `hyperliquid-mcp` load `HYPERLIQUID_ADDRESS` from this repo's `.env`. Bitunix still reads `MaverickMCP.Bitunix` from Windows Credential Manager. No address or API secret was written into the Grok config.
+- Documented that launch in `docs/runbooks/mcp-clients.md`, including the Grok tool-name prefix and the reason a new Grok session is required before the tools appear. The client glance table now lists Grok Build.
+- Closed-trade epochs stay on `hyperliquid-bot` `data/trade_journal.json`, the Hyperliquid 1-minute archive, and TradingView `HYPERLIQUID:*USDC.P`. These two servers are for live fill, position, and balance cross-checks. Public CCXT spot candles, stock screens, the local portfolio journal, and VectorBT backtests were left unregistered in Grok so a review does not treat them as the scalper or swing book.
+- `scripts/configure_exchange_credentials.py --check` passed without printing values.
+
+**Verify / operate:**
+- `grok mcp doctor hyperliquid` and `grok mcp doctor bitunix` should report a healthy handshake.
+- `grok mcp list-tools hyperliquid` should show `hyperliquid_get_balances`, `hyperliquid_get_positions`, and `hyperliquid_get_fill_history`. Bitunix should show the three `bitunix_get_*` tools.
+- A Grok session started before this config change does not see the tools until a new session. Do not restart `live_engine`, `swing_engine`, macro, or the dashboard for this.
+
+**Files:** `%USERPROFILE%\.grok\config.toml` (outside this repo), `docs/runbooks/mcp-clients.md`, `CHANGELOG.md`.
+
 ## 2026-12-06 — Added independent read-only exchange account MCP servers
 
 **Project:** `maverick-mcp`

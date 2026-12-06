@@ -66,6 +66,7 @@ portfolio and trade journal.
 | Codex CLI | Yes | Yes | `~/.codex/config.toml` or `.codex/config.toml` |
 | Cursor | Yes | Yes | `~/.cursor/mcp.json` or `.cursor/mcp.json` |
 | OpenCode | Yes | Yes | `~/.config/opencode/opencode.json` or `opencode.json` |
+| Grok Build | Yes | Yes | `~/.grok/config.toml` under `[mcp_servers.<name>]` |
 | Antigravity CLI | Yes | Yes | `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` |
 | Zed, LM Studio, Goose, Cline, Continue | Yes | Varies | Client-specific |
 
@@ -564,6 +565,71 @@ processes lock their executable. Stop only the affected MCP launch trees (the
 `uv.exe` / `maverick-mcp.exe` / `hyperliquid-mcp.exe` / `bitunix-mcp.exe`
 parent-child pairs) before running `uv sync`. Do not stop trading processes or
 OpenCode itself.
+
+## Grok Build
+
+User config is `%USERPROFILE%\.grok\config.toml`. A project `.grok/config.toml`
+is not used for these servers, because Grok sessions are often opened at the
+GitHub workspace root rather than inside this checkout.
+
+The closed-trade record uses the two read-only account servers, not the
+56-tool `maverick-mcp` process. Stock screens, the local portfolio journal,
+public CCXT spot candles, and VectorBT backtests are a different book from
+`hyperliquid-bot` paper epochs. Grok already has TradingView on the managed
+gateway, so do not add a second market-data server here for that tape.
+
+```toml
+[mcp_servers.hyperliquid]
+command = 'C:\Users\c_sia\AppData\Roaming\Python\Python312\Scripts\uv.exe'
+args = [
+    "run",
+    "--no-sync",
+    "--directory",
+    'C:\Users\c_sia\Documents\GitHub\maverick-mcp',
+    "hyperliquid-mcp",
+    "--transport",
+    "stdio",
+]
+cwd = 'C:\Users\c_sia\Documents\GitHub\maverick-mcp'
+enabled = true
+startup_timeout_sec = 120
+
+[mcp_servers.bitunix]
+command = 'C:\Users\c_sia\AppData\Roaming\Python\Python312\Scripts\uv.exe'
+args = [
+    "run",
+    "--no-sync",
+    "--directory",
+    'C:\Users\c_sia\Documents\GitHub\maverick-mcp',
+    "bitunix-mcp",
+    "--transport",
+    "stdio",
+]
+cwd = 'C:\Users\c_sia\Documents\GitHub\maverick-mcp'
+enabled = true
+startup_timeout_sec = 120
+```
+
+`cwd` is required. The Hyperliquid process reads `HYPERLIQUID_ADDRESS` from
+this checkout's `.env` via `find_dotenv(usecwd=True)`. Bitunix reads its API
+key and secret from Windows Credential Manager (`MaverickMCP.Bitunix`), not
+from the Grok config. Do not paste either secret into `config.toml`.
+
+`uv run --no-sync` matches the OpenCode launch: the client does not rebuild
+the editable install on every start. Use the absolute `uv.exe` path when the
+user Scripts directory is not on `PATH`.
+
+Check with `grok mcp doctor hyperliquid` and `grok mcp doctor bitunix`, then
+`grok mcp list-tools hyperliquid`. A session that was already open does not
+see a new server until it is started again. Do not press `r` in `/mcps` as a
+substitute for that if the managed connectors (TradingView and the rest) are
+only still listed from session start; a refresh after re-auth has dropped
+them before.
+
+Tool names inside the server are `hyperliquid_get_balances`,
+`hyperliquid_get_positions`, `hyperliquid_get_fill_history`,
+`bitunix_get_balances`, `bitunix_get_positions`, and
+`bitunix_get_fill_history`. Grok prefixes them with the server name.
 
 ## Any Other Client
 
