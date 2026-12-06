@@ -11,6 +11,7 @@ dependencies = [
     # so the httpx pin below is load-bearing.
     "fastmcp>=4.0.3",
     "httpx>=0.28.1",
+    "keyring>=25.7.0",
     "python-dotenv>=1.2.2",
     # Every domain's config.py and types.py imports pydantic directly.
     "pydantic>=2.13.4",
@@ -67,6 +68,8 @@ crypto = [
 [project.scripts]
 maverick-mcp = "maverick.server.app:main"
 maverick-mcp-server = "maverick.server.app:main"
+hyperliquid-mcp = "exchange_mcp.hyperliquid.app:main"
+bitunix-mcp = "exchange_mcp.bitunix.app:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -99,7 +102,7 @@ exclude = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["maverick"]
+packages = ["maverick", "exchange_mcp"]
 
 [tool.hatch.build.targets.sdist]
 # Scope the sdist explicitly so a local `uv build` on a working tree that has
@@ -107,6 +110,7 @@ packages = ["maverick"]
 # and never ships local SQLite data or deleted-legacy copies to PyPI.
 include = [
     "maverick",
+    "exchange_mcp",
     "tests",
     "docs",
     "evals",
@@ -202,15 +206,15 @@ dev = [
 ]
 
 [tool.importlinter]
-root_packages = ["maverick"]
+root_packages = ["maverick", "exchange_mcp"]
 
 [[tool.importlinter.contracts]]
 name = "Market data layers are forward-only"
 type = "layers"
 layers = [
     "maverick.market_data.tools",
-    "maverick.market_data.service",
-    "maverick.market_data.data | maverick.market_data.fetchers | maverick.market_data.crypto",
+    "maverick.market_data.service | maverick.market_data.service_intraday",
+    "maverick.market_data.data | maverick.market_data.data_intraday | maverick.market_data.fetchers | maverick.market_data.crypto",
     "maverick.market_data.config",
     "maverick.market_data.types",
 ]
@@ -254,7 +258,7 @@ name = "Backtesting layers are forward-only"
 type = "layers"
 layers = [
     "maverick.backtesting.tools : maverick.backtesting.tools_ml : maverick.backtesting.tools_support",
-    "maverick.backtesting.service : maverick.backtesting.service_ml : maverick.backtesting.service_walk_forward : maverick.backtesting.service_support",
+    "maverick.backtesting.service : maverick.backtesting.service_intraday : maverick.backtesting.service_ml : maverick.backtesting.service_walk_forward : maverick.backtesting.service_support",
     "maverick.backtesting.engine | maverick.backtesting.optimization | maverick.backtesting.analysis | maverick.backtesting.strategies",
     "maverick.backtesting.config",
     "maverick.backtesting.types",
@@ -293,7 +297,7 @@ forbidden_modules = ["maverick.market_data", "maverick.screening", "maverick.por
 [[tool.importlinter.contracts]]
 name = "Backtesting service and tools never import screening or portfolio"
 type = "forbidden"
-source_modules = ["maverick.backtesting.service", "maverick.backtesting.service_ml", "maverick.backtesting.service_walk_forward", "maverick.backtesting.service_support", "maverick.backtesting.tools", "maverick.backtesting.tools_ml", "maverick.backtesting.tools_support"]
+source_modules = ["maverick.backtesting.service", "maverick.backtesting.service_intraday", "maverick.backtesting.service_ml", "maverick.backtesting.service_walk_forward", "maverick.backtesting.service_support", "maverick.backtesting.tools", "maverick.backtesting.tools_ml", "maverick.backtesting.tools_support"]
 forbidden_modules = ["maverick.screening", "maverick.portfolio"]
 
 [[tool.importlinter.contracts]]

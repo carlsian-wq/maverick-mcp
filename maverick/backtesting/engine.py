@@ -118,6 +118,16 @@ def _format_date(value: Any) -> str:
     return cast(pd.Timestamp, ts).strftime("%Y-%m-%d")
 
 
+def _format_timestamp(value: Any, *, freq: str = "D") -> str:
+    """Keep daily bounds date-only and preserve intraday time-of-day and zone."""
+    if freq == "D":
+        return _format_date(value)
+    ts = pd.Timestamp(value)
+    if pd.isna(ts):
+        raise ValueError(f"invalid date value in frame index: {value!r}")
+    return cast(pd.Timestamp, ts).isoformat()
+
+
 def _safe_float(value_fn: Callable[[], Any], default: float = 0.0) -> float:
     """Port of `VectorBTEngine._extract_metrics.safe_float_metric`: any
     exception, `None`, `NaN`, or `inf` collapses to `default` rather than
@@ -227,8 +237,8 @@ def _trade_duration(row: Any, last_bar: Any) -> pd.Timedelta:
     )
 
 
-def _extract_metrics(portfolio: Any) -> BacktestMetrics:
-    """Port of `VectorBTEngine._extract_metrics`."""
+def _extract_metrics(portfolio: Any, *, year_freq: str = "252D") -> BacktestMetrics:
+    """Port of `VectorBTEngine._extract_metrics` with explicit annualization."""
     winning = portfolio.trades.winning
     losing = portfolio.trades.losing
     profit_factor, profit_factor_status = _profit_factor(portfolio)
@@ -239,11 +249,11 @@ def _extract_metrics(portfolio: Any) -> BacktestMetrics:
     return BacktestMetrics(
         total_return=_safe_float(portfolio.total_return),
         annual_return=_safe_float(
-            lambda: portfolio.annualized_return(year_freq="252D")
+            lambda: portfolio.annualized_return(year_freq=year_freq)
         ),
-        sharpe_ratio=_safe_float(lambda: portfolio.sharpe_ratio(year_freq="252D")),
-        sortino_ratio=_safe_float(lambda: portfolio.sortino_ratio(year_freq="252D")),
-        calmar_ratio=_safe_float(lambda: portfolio.calmar_ratio(year_freq="252D")),
+        sharpe_ratio=_safe_float(lambda: portfolio.sharpe_ratio(year_freq=year_freq)),
+        sortino_ratio=_safe_float(lambda: portfolio.sortino_ratio(year_freq=year_freq)),
+        calmar_ratio=_safe_float(lambda: portfolio.calmar_ratio(year_freq=year_freq)),
         max_drawdown=_safe_float(portfolio.max_drawdown),
         win_rate=_safe_float(portfolio.trades.win_rate),
         profit_factor=profit_factor,
@@ -305,6 +315,8 @@ def run_backtest(
     symbol: str = "",
     strategy: str = "",
     parameters: dict[str, Any] | None = None,
+    freq: str = "D",
+    year_freq: str = "252D",
     settings: BacktestingSettings | None = None,
 ) -> BacktestResult:
     """Run a single vectorized backtest over `frame` given `entries`/`exits`
@@ -315,7 +327,8 @@ def run_backtest(
     `symbol`/`strategy`/`parameters` are pure metadata carried onto the
     result; `start_date`/`end_date` are derived from `frame`'s index rather
     than accepted as separate arguments, since the frame is the only source
-    of truth about what period was actually backtested.
+    of truth about what period was actually backtested. Daily defaults retain
+    date-only bounds; non-daily frequencies retain full timestamps.
     """
     settings = settings or get_backtesting_settings()
     close = _validate_frame(frame)
@@ -329,11 +342,11 @@ def run_backtest(
         init_cash=settings.initial_capital,
         fees=settings.fees,
         slippage=settings.slippage,
-        freq="D",
+        freq=freq,
         cash_sharing=False,
         call_seq="auto",
         group_by=False,
-        broadcast_kwargs={"wrapper_kwargs": {"freq": "D"}},
+        broadcast_kwargs={"wrapper_kwargs": {"freq": freq}},
     )
 
     equity_curve = {str(k): float(v) for k, v in portfolio.value().to_dict().items()}
@@ -345,12 +358,12 @@ def run_backtest(
         symbol=symbol,
         strategy=strategy,
         parameters=parameters or {},
-        metrics=_extract_metrics(portfolio),
+        metrics=_extract_metrics(portfolio, year_freq=year_freq),
         trades=_extract_trades(portfolio),
         equity_curve=equity_curve,
         drawdown_series=drawdown_series,
-        start_date=_format_date(frame.index[0]),
-        end_date=_format_date(frame.index[-1]),
+        start_date=_format_timestamp(frame.index[0], freq=freq),
+        end_date=_format_timestamp(frame.index[-1], freq=freq),
         initial_capital=settings.initial_capital,
         memory_stats=None,
     )

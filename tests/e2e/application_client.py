@@ -105,7 +105,7 @@ async def run(output: Path):
                     "mcpServerStatus/list",
                     {"threadId": thread_id, "serverName": "maverick"},
                 )
-                assert status["data"] and len(status["data"][0]["tools"]) == 53, status
+                assert status["data"] and len(status["data"][0]["tools"]) == 56, status
 
                 async def call(tool, arguments):
                     """Invoke a Maverick tool through the ephemeral Codex session."""

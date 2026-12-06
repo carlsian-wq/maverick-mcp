@@ -1,5 +1,6 @@
 """Tests for maverick.technical.tools."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -85,16 +86,29 @@ class StubService:
         ] = []
         self.support_resistance_calls: list[tuple[str, int | None]] = []
         self.full_analysis_calls: list[tuple[str, int | None]] = []
+        self.intraday_analysis_calls: list[tuple[Any, ...]] = []
 
         self.rsi_result = _rsi()
         self.macd_result = _macd()
         self.levels_result = _levels()
         self.full_result = _full()
+        self.intraday_result = _full().model_copy(
+            update={
+                "ticker": "BINANCE:BTC/USDT",
+                "current_price": 0.123456789,
+                "analysis_metadata": {
+                    "bars_analyzed": 250,
+                    "interval": "5m",
+                    "as_of": "2024-01-02T03:04:05+00:00",
+                },
+            }
+        )
 
         self.raise_on_rsi: Exception | None = None
         self.raise_on_macd: Exception | None = None
         self.raise_on_support_resistance: Exception | None = None
         self.raise_on_full_analysis: Exception | None = None
+        self.raise_on_intraday_analysis: Exception | None = None
 
     async def get_rsi(
         self, ticker: str, days: int | None = None, period: int | None = None
@@ -132,6 +146,19 @@ class StubService:
         if self.raise_on_full_analysis is not None:
             raise self.raise_on_full_analysis
         return self.full_result
+
+    async def get_intraday_full_analysis(
+        self,
+        ticker: str,
+        interval: str = "1h",
+        bars: int = 500,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> FullTechnicalAnalysis:
+        self.intraday_analysis_calls.append((ticker, interval, bars, start, end))
+        if self.raise_on_intraday_analysis is not None:
+            raise self.raise_on_intraday_analysis
+        return self.intraday_result
 
 
 @pytest.fixture
@@ -285,7 +312,68 @@ async def test_get_full_technical_analysis_service_exception_returns_error_paylo
 
 
 # ---------------------------------------------------------------------------
-# register: attaches four tools, all honestly read-only
+# technical_get_intraday_full_analysis
+# ---------------------------------------------------------------------------
+
+
+async def test_get_intraday_full_analysis_parses_bounds_and_returns_model_dump(
+    stub_service,
+):
+    result = await tools.technical_get_intraday_full_analysis(
+        "binance:btc/usdt",
+        interval="5m",
+        bars=250,
+        start_datetime="2024-01-01T00:00:00",
+        end_datetime="2024-01-02T03:04:05Z",
+    )
+
+    assert result["status"] == "success"
+    assert result["ticker"] == "BINANCE:BTC/USDT"
+    assert result["current_price"] == 0.123456789
+    assert result["analysis_metadata"]["interval"] == "5m"
+    assert stub_service.intraday_analysis_calls == [
+        (
+            "binance:btc/usdt",
+            "5m",
+            250,
+            datetime(2024, 1, 1),
+            datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
+        )
+    ]
+
+
+async def test_get_intraday_full_analysis_defaults(stub_service):
+    await tools.technical_get_intraday_full_analysis("BINANCE:BTC/USDT")
+
+    assert stub_service.intraday_analysis_calls == [
+        ("BINANCE:BTC/USDT", "1h", 500, None, None)
+    ]
+
+
+async def test_get_intraday_full_analysis_service_exception_returns_error(
+    stub_service,
+):
+    stub_service.raise_on_intraday_analysis = ValueError("intraday unavailable")
+
+    result = await tools.technical_get_intraday_full_analysis("BINANCE:BTC/USDT")
+
+    assert result == {"status": "error", "error": "intraday unavailable"}
+
+
+async def test_get_intraday_full_analysis_invalid_timestamp_returns_error(
+    stub_service,
+):
+    result = await tools.technical_get_intraday_full_analysis(
+        "BINANCE:BTC/USDT", start_datetime="not-a-timestamp"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]
+    assert stub_service.intraday_analysis_calls == []
+
+
+# ---------------------------------------------------------------------------
+# register: attaches five tools, all honestly read-only
 # ---------------------------------------------------------------------------
 
 
@@ -294,10 +382,11 @@ _EXPECTED_TOOL_NAMES = {
     "technical_get_macd_analysis",
     "technical_get_support_resistance",
     "technical_get_full_technical_analysis",
+    "technical_get_intraday_full_analysis",
 }
 
 
-async def test_register_attaches_four_tools_with_technical_names(stub_service):
+async def test_register_attaches_five_tools_with_technical_names(stub_service):
     mcp = FastMCP("test")
     tools.register(mcp)
 

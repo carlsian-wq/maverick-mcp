@@ -2,10 +2,39 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
 PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Volume")
+IntradayInterval = Literal["1m", "5m", "15m", "1h", "4h"]
+INTRADAY_INTERVALS: tuple[IntradayInterval, ...] = ("1m", "5m", "15m", "1h", "4h")
+INTRADAY_INTERVAL_SECONDS: dict[IntradayInterval, int] = {
+    "1m": 60,
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 14_400,
+}
+
+
+@dataclass(frozen=True)
+class IntradaySeriesState:
+    series_id: int
+    generation: int
+    refreshed_at: datetime | None
+    coverage_start: datetime | None
+    coverage_end: datetime | None
+
+
+@dataclass(frozen=True)
+class IntradayRefresh:
+    series_id: int
+    generation: int
+    start: datetime
+    end: datetime
+    coverage_start: datetime
+    coverage_end: datetime
 
 
 @dataclass(frozen=True)

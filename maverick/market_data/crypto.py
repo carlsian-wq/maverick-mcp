@@ -9,7 +9,12 @@ from typing import Any
 
 import pandas as pd
 
-from maverick.market_data.types import PRICE_COLUMNS
+from maverick.market_data.types import (
+    INTRADAY_INTERVAL_SECONDS,
+    INTRADAY_INTERVALS,
+    PRICE_COLUMNS,
+    IntradayInterval,
+)
 from maverick.platform.config import HttpSettings
 from maverick.platform.http import get_breaker
 
@@ -25,8 +30,23 @@ _CALENDAR_BY_SUFFIX = {
 }
 _DAY_MS = 86_400_000
 _CCXT_RETRIES = 2
+_RETRYABLE_CCXT_ERRORS = frozenset(
+    {
+        "NetworkError",
+        "RequestTimeout",
+        "ExchangeNotAvailable",
+        "OnMaintenance",
+        "DDoSProtection",
+        "RateLimitExceeded",
+    }
+)
 
 ExchangeFactory = Callable[[str], Any]
+
+
+def _retryable_ccxt_error(exc: Exception) -> bool:
+    """Recognize CCXT's transient hierarchy without importing it eagerly."""
+    return any(cls.__name__ in _RETRYABLE_CCXT_ERRORS for cls in type(exc).__mro__)
 
 
 class CryptoCalendar:
@@ -121,7 +141,7 @@ def _empty_history() -> pd.DataFrame:
 
 
 class CCXTFetcher:
-    """Lazy, injectable CCXT public spot ticker and UTC daily OHLCV provider."""
+    """Lazy, injectable public spot ticker and UTC daily/intraday OHLCV provider."""
 
     def __init__(
         self,
@@ -129,14 +149,24 @@ class CCXTFetcher:
         *,
         http_settings: HttpSettings | None = None,
         page_limit: int = 100,
+        intraday_page_limit: int | None = None,
+        retry_backoff_seconds: float = 0.25,
     ) -> None:
         if page_limit < 1:
             raise ValueError("CCXT page_limit must be positive")
+        if intraday_page_limit is not None and intraday_page_limit < 1:
+            raise ValueError("CCXT intraday_page_limit must be positive")
+        if retry_backoff_seconds < 0:
+            raise ValueError("CCXT retry_backoff_seconds cannot be negative")
         self._http_settings = http_settings or HttpSettings()
         self._exchange_factory = exchange_factory or partial(
             _default_exchange_factory, http_settings=self._http_settings
         )
         self._page_limit = page_limit
+        self._intraday_page_limit = (
+            page_limit if intraday_page_limit is None else intraday_page_limit
+        )
+        self._retry_backoff_seconds = retry_backoff_seconds
         self._clients: dict[str, Any] = {}
 
     def _client(self, exchange_id: str) -> Any:
@@ -153,9 +183,10 @@ class CCXTFetcher:
             for attempt in range(_CCXT_RETRIES + 1):
                 try:
                     return await asyncio.to_thread(method, *args)
-                except Exception:
-                    if attempt >= _CCXT_RETRIES:
+                except Exception as exc:
+                    if not _retryable_ccxt_error(exc) or attempt >= _CCXT_RETRIES:
                         raise
+                    await asyncio.sleep(self._retry_backoff_seconds * 2**attempt)
             raise AssertionError("unreachable")
 
         return await breaker.call(_attempt)
@@ -234,3 +265,61 @@ class CCXTFetcher:
         )
         # A non-UTC-aligned provider response must not create duplicate stored dates.
         return frame[~frame.index.duplicated(keep="last")]
+
+    async def intraday_history(
+        self,
+        symbol: str,
+        start: datetime,
+        end: datetime,
+        interval: IntradayInterval,
+    ) -> pd.DataFrame:
+        """Fetch aligned UTC candles in ``[start, end)`` with bounded pagination."""
+        if interval not in INTRADAY_INTERVALS:
+            raise ValueError(f"Unsupported CCXT intraday interval: {interval!r}")
+        exchange_id, pair = parse_ccxt_symbol(symbol)
+        start = (
+            start.replace(tzinfo=UTC) if start.tzinfo is None else start.astimezone(UTC)
+        )
+        end = end.replace(tzinfo=UTC) if end.tzinfo is None else end.astimezone(UTC)
+        empty = pd.DataFrame(
+            columns=list(PRICE_COLUMNS),
+            index=pd.DatetimeIndex([], name="Date", tz=UTC),
+        )
+        if end <= start:
+            return empty
+        start_ms, end_ms = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+        interval_ms = INTRADAY_INTERVAL_SECONDS[interval] * 1000
+        since = start_ms
+        rows: dict[int, list[Any]] = {}
+        while since < end_ms:
+            batch = await self._call(
+                exchange_id,
+                "fetch_ohlcv",
+                pair,
+                interval,
+                since,
+                self._intraday_page_limit,
+            )
+            if not batch:
+                break
+            for row in batch:
+                timestamp = int(row[0])
+                if start_ms <= timestamp < end_ms:
+                    rows[timestamp] = list(row[1:6])
+            next_since = max(int(row[0]) for row in batch) + interval_ms
+            if next_since <= since:
+                raise ValueError(f"CCXT pagination did not advance for {symbol}")
+            if next_since >= end_ms:
+                break
+            since = next_since
+        if not rows:
+            return empty
+        timestamps = sorted(rows)
+        index = pd.DatetimeIndex(
+            pd.to_datetime(timestamps, unit="ms", utc=True), name="Date"
+        ).as_unit("ns")
+        return pd.DataFrame(
+            [rows[timestamp] for timestamp in timestamps],
+            columns=list(PRICE_COLUMNS),
+            index=index,
+        )

@@ -2,7 +2,7 @@
 
 This is the canonical backtesting documentation for `maverick.backtesting`,
 the phase 6 domain port (with `backtesting_parse_strategy` added in phase 7
-on the new BYOK LLM seam). It describes the 12 `backtesting_*` MCP tools
+on the new BYOK LLM seam). It describes the 13 `backtesting_*` MCP tools
 registered from `maverick/backtesting/tools.py` and `tools_ml.py`.
 
 ## Overview
@@ -10,6 +10,8 @@ registered from `maverick/backtesting/tools.py` and `tools_ml.py`.
 MaverickMCP provides VectorBT-powered backtesting with rule-based technical
 strategies, ML-enhanced strategies, parameter optimization, walk-forward
 analysis, Monte Carlo simulation, and multi-symbol portfolio backtesting.
+Daily history remains the default; a dedicated tool also runs rule-based
+strategies over public CCXT spot-market intraday candles.
 
 The backtesting surface lives behind the optional `[backtesting]` dependency
 extra (`vectorbt` and `scikit-learn`, which bring in `numba` and `scipy`). On
@@ -30,6 +32,8 @@ below.
 - **Monte Carlo Simulation**: Bootstrap-resampled return/drawdown
   distributions.
 - **Portfolio Backtesting**: Multi-symbol strategy application.
+- **Intraday Crypto Backtesting**: Public spot candles at five intervals with
+  matching VectorBT frequency and 365-day annualization.
 - **Market Regime Analysis**: ML-based detection of bear/sideways/bull
   regimes.
 - **ML-Enhanced Strategies**: Adaptive, ensemble, and regime-aware
@@ -40,12 +44,13 @@ below.
 - **Chart generation** (`generate_backtest_charts`,
   `generate_optimization_charts`) does not exist in this port, consistent
   with the rest of the modernized server's no-chart-images decision.
-- **Persistence.** None of the 12 tools write to a database. A review of
-  every legacy call site found zero calls into the old
-  `BacktestPersistenceManager`, so this port carries no store -- all 12
-  tools are `readOnlyHint=True`. The five `mcp_backtest_*` table
-  definitions remain in git history for future reintroduction if a real
-  consumer emerges.
+- **Backtest-result persistence.** None of the 13 tools writes a separate
+  backtest-result store. A review of every legacy call site found zero calls
+  into the old `BacktestPersistenceManager`, so this port carries no result
+  store. The intraday tool does reuse the market-data candle cache, just as
+  daily tools reuse daily history. All 13 tools are `readOnlyHint=True`. The
+  five `mcp_backtest_*` table definitions remain in git history for future
+  reintroduction if a real consumer emerges.
 - **Intelligent-backtesting workflow** (`run_intelligent_backtest`,
   `quick_market_regime_analysis`, `explain_market_regime`) was dead code
   (orphaned agent workflow with zero live callers) and was deleted, not
@@ -55,20 +60,26 @@ below.
 
 Every `equity_curve` and `drawdown_series` in a tool response holds at most
 60 points. This includes the ones nested in `individual_results`. A longer
-series is sampled at evenly spaced positions, and the first and last dates
-are always kept. Keys stay date strings and values stay floats. The full
-daily series is still used for every metric and for the analysis, so only
-the returned series is shortened. A full daily series is about 100,000
-characters for five years of data, which is more than MCP clients will show
-a model.
+series is sampled at evenly spaced positions, and the first and last timestamps
+are always kept. Keys stay date/datetime strings and values stay floats. The
+full daily or intraday series is still used for every metric and for the
+analysis, so only the returned series is shortened. A full daily series is about
+100,000 characters for five years of data, which is more than MCP clients will
+show a model.
 
 ## Installation
 
 The core install has no backtesting tools. Install the extra to enable all
-12:
+13:
 
 ```bash
 uv sync --extra backtesting
+```
+
+Intraday provider calls also require the public, credential-free CCXT extra:
+
+```bash
+uv sync --extra backtesting --extra crypto
 ```
 
 or, from the release tag:
@@ -199,6 +210,75 @@ trades, `trade_quality` reports `"quality": "No trades"`,
 `"frequency": "None"`, and `null` for the per-trade fields. `equity_curve`
 and `drawdown_series` hold at most 60 points (see
 [Equity and drawdown series in responses](#equity-and-drawdown-series-in-responses)).
+
+### backtesting_run_intraday_backtest
+
+Run one of the 12 rule-based strategy templates over public CCXT spot candles.
+This path reuses the daily signal dispatch, engine metrics, trades, and result
+analysis without changing the daily tool's parameters or result shape.
+
+**Tool name**: `backtesting_run_intraday_backtest` (readOnlyHint: true)
+
+**Availability**: requires both `[backtesting]` and `[crypto]`. No exchange
+credentials are read or needed. Canonical spot symbols use
+`EXCHANGE:BASE/QUOTE`, such as `BINANCE:BTC/USDT`; equities and Yahoo crypto
+symbols are rejected.
+
+**Parameters**:
+- `symbol` (str, required): Canonical CCXT spot symbol.
+- `strategy` (str, default: `"sma_cross"`): One of the 12 `STRATEGY_TEMPLATES`
+  keys. The separate ML strategy tools are not intraday-aware.
+- `interval` (str, default: `"1h"`): `1m`, `5m`, `15m`, `1h`, or `4h`.
+- `bars` (int, default: 1000): Number of bars used to infer an omitted start;
+  the configured maximum is 50,000 initially.
+- `start_datetime`, `end_datetime` (str, optional): ISO 8601 bounds for a
+  half-open `[start, end)` range. Naive values mean UTC; aware values convert
+  to UTC. Bounds must align to the interval and cannot extend beyond the
+  current candle. With both omitted, the request ends after the current
+  provisional candle and `bars` determines its start. An omitted end always
+  extends through the current candle, including when a start is supplied.
+  Explicit bounds take precedence over `bars` for range length.
+- `initial_capital` (float, default: 10000.0): Starting capital.
+- Strategy overrides are the same as `backtesting_run_backtest`:
+  `fast_period`, `slow_period`, `period`, `oversold`, `overbought`,
+  `signal_period`, `std_dev`, `lookback`, `threshold`, `z_score_threshold`,
+  and `breakout_factor`. Periods and lookbacks count bars, not elapsed time.
+
+**Returns** (`IntradayRunBacktestResult`, `status: "success"` merged in): every
+field from `backtesting_run_backtest`, plus:
+
+```json
+{
+  "symbol": "BINANCE:BTC/USDT",
+  "strategy": "sma_cross",
+  "interval": "1h",
+  "bar_frequency": "1h",
+  "annualization": "365D",
+  "start_date": "2026-11-15T00:00:00+00:00",
+  "end_date": "2026-12-06T03:00:00+00:00",
+  "status": "success"
+}
+```
+
+`start_date`, `end_date`, equity/drawdown keys, and trade timestamps preserve
+intraday time-of-day and timezone instead of using daily date-only bounds.
+Trade durations remain elapsed calendar time and can be fractional days.
+Equity and drawdown responses retain the same 60-point limit.
+
+VectorBT receives the matching frequency and `year_freq="365D"` for a 24/7
+market:
+
+| Interval | `bar_frequency` | Annualized bars |
+| --- | --- | ---: |
+| `1m` | `1min` | 525,600 |
+| `5m` | `5min` | 105,120 |
+| `15m` | `15min` | 35,040 |
+| `1h` | `1h` | 8,760 |
+| `4h` | `4h` | 2,190 |
+
+Daily backtests continue to use `freq="D"` and `year_freq="252D"`. Intraday
+optimization, walk-forward analysis, portfolio backtests, ML strategies, and
+batch history are outside this tool's scope.
 
 ### backtesting_optimize_strategy
 

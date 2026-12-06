@@ -3,7 +3,9 @@
 import pytest
 
 from maverick.market_data.config import (
+    IntradaySettings,
     MarketDataSettings,
+    get_intraday_settings,
     get_market_data_settings,
     reset_market_data_settings,
 )
@@ -34,7 +36,13 @@ _ELEVEN_SECTOR_ETFS = {
 
 @pytest.fixture(autouse=True)
 def _fresh_settings(monkeypatch):
-    for var in ("MD_QUOTE_TTL_SECONDS", "MD_OVERVIEW_TTL_SECONDS"):
+    for var in (
+        "MD_QUOTE_TTL_SECONDS",
+        "MD_OVERVIEW_TTL_SECONDS",
+        "MD_INTRADAY_DEFAULT_BARS",
+        "MD_INTRADAY_MAX_BARS",
+        "MD_INTRADAY_PAGE_LIMIT",
+    ):
         monkeypatch.delenv(var, raising=False)
     reset_market_data_settings()
     yield
@@ -57,6 +65,31 @@ def test_env_overrides(monkeypatch):
     s = MarketDataSettings()
     assert s.quote_ttl_seconds == 5
     assert s.overview_ttl_seconds == 120
+
+
+def test_intraday_defaults_and_env_overrides(monkeypatch):
+    defaults = IntradaySettings()
+    assert defaults.default_bars == 500
+    assert defaults.max_bars == 50_000
+    assert defaults.page_limit == 500
+    assert set(defaults.refresh_ttl_seconds) == {"1m", "5m", "15m", "1h", "4h"}
+
+    monkeypatch.setenv("MD_INTRADAY_DEFAULT_BARS", "250")
+    monkeypatch.setenv("MD_INTRADAY_MAX_BARS", "5000")
+    monkeypatch.setenv("MD_INTRADAY_PAGE_LIMIT", "200")
+    configured = IntradaySettings()
+    assert (configured.default_bars, configured.max_bars, configured.page_limit) == (
+        250,
+        5000,
+        200,
+    )
+
+
+def test_intraday_singleton_participates_in_reset():
+    first = get_intraday_settings()
+    assert get_intraday_settings() is first
+    reset_market_data_settings()
+    assert get_intraday_settings() is not first
 
 
 def test_settings_ignore_a_leftover_capital_companion_key(monkeypatch):

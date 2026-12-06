@@ -94,10 +94,10 @@ pre-seeded universe:
 
 - Market data (quotes, price history, fundamentals) comes from public Yahoo
   Finance and, with the `crypto` extra, public CCXT exchange endpoints on
-  demand, with no API key required. Calling `market_data_get_price_history`
-  or `market_data_get_price_history_batch` for a ticker registers that symbol
-  in the local `md_stocks` table as a side effect. `market_data_get_quote`
-  does not.
+  demand, with no API key required. Calling `market_data_get_price_history`,
+  `market_data_get_price_history_batch`, or `market_data_get_intraday_history`
+  for a ticker registers that symbol in the local `md_stocks` table as a side
+  effect. `market_data_get_quote` does not.
 - The screening domain (`screening_run_screens`) computes its Maverick
   bullish/bearish/supply-demand screens over whatever symbols are already
   known locally (the same `md_stocks` table). Fetch price history for the
@@ -175,9 +175,10 @@ completed sessions.
 Yahoo crypto pairs such as `BTC-USD`, and canonical CCXT spot symbols such as
 `BINANCE:BTC/USDT`, use every UTC calendar date instead of NYSE sessions. The
 CCXT extra is optional and loaded only for exchange-qualified requests. CCXT
-history is daily-only, paginated in UTC, and uses an exclusive provider end
-date before being stored in the same `md_price_bars` table as equity history.
-Public spot quotes and candles require no exchange credentials.
+daily history is paginated in UTC and uses an exclusive provider end date
+before being stored in the same `md_price_bars` table as equity history.
+Intraday candles use the separate tables and coverage rules below. Public spot
+quotes and candles require no exchange credentials.
 
 The current date in the selected exchange timezone remains provisional, even
 after the scheduled close; a later-date refresh can mark it fresh. For crypto,
@@ -202,10 +203,50 @@ to `md_stocks` through the existing additive schema setup. Old bars and company
 metadata remain intact until a complete refresh succeeds. No portfolio,
 watchlist, or journal tables are rewritten by this change.
 
-Daily OHLC prices and volume use 38-digit numeric columns with 18 decimal
-places, preserving low-priced crypto and fractional base-asset volume. Integral
-stock volumes remain integers in tool payloads. Existing PostgreSQL tables are
-widened automatically on market-data service startup, including the
-`md_stocks.symbol` column from 20 to 64 characters. This value-preserving type
-change does not delete or replace user rows. SQLite accepts the wider values
-without a table rebuild.
+## Intraday crypto coverage
+
+`market_data_get_intraday_history`, `technical_get_intraday_full_analysis`, and
+`backtesting_run_intraday_backtest` share one interval-aware cache for public
+CCXT spot symbols. The `[crypto]` extra is required for provider calls; the
+backtest additionally requires `[backtesting]`. Yahoo symbols, equities,
+authenticated exchange access, and derivatives are not accepted.
+
+`md_price_bars` remains daily-only. Independent SQLAlchemy metadata creates two
+additional tables in the same SQLite or PostgreSQL database:
+
+- `md_intraday_series`: one row per `(stock_id, interval)`, containing a
+  generation, refresh timestamp, and continuous `[coverage_start, coverage_end)`
+  bounds.
+- `md_intraday_bars`: one row per `(series_id, bar_timestamp)`, with aligned UTC
+  candle-open timestamps and numeric OHLCV values.
+
+No daily rows are moved or rewritten. Schema creation is automatic and
+idempotent. SQLite timestamps are stored naively and localized to UTC on reads;
+PostgreSQL values are converted to UTC. Supported intervals are `1m`, `5m`,
+`15m`, `1h`, and `4h`. Explicit bounds must align to the interval and use
+half-open `[start, end)` semantics; naive inputs mean UTC and aware inputs are
+converted to UTC.
+
+History and analysis default to 500 bars, and intraday backtests default to
+1,000. A request is capped at 50,000 bars by default. Covered historical ranges
+use the cache without a provider call. Adjacent expansions merge into one
+continuous coverage window; disjoint requests replace the active coverage
+window but retain older physical bars, so alternating disjoint ranges can fetch
+again. Current ranges refresh their tails after 30, 60, 120, 300, or 600 seconds
+for the five intervals respectively. The last cached candle is included in a
+stale-tail refresh so its provisional values can be revised.
+
+A refresh reserves a new series generation before exchange I/O and atomically
+commits bars and coverage only if it is still current. An older concurrent
+response cannot overwrite a newer reservation. Failed, incomplete, or superseded
+refreshes preserve the last accepted bars, coverage, and freshness. CCXT retries
+only transient network/rate-limit failures with bounded exponential backoff;
+configuration and non-retryable exchange errors remain immediate.
+
+Daily and intraday OHLC prices and volume use 38-digit numeric columns with 18
+decimal places, preserving low-priced crypto and fractional base-asset volume.
+Integral stock volumes remain integers in tool payloads. Existing PostgreSQL
+daily tables are widened automatically on market-data service startup, including
+the `md_stocks.symbol` column from 20 to 64 characters. This value-preserving
+type change does not delete or replace user rows. SQLite accepts the wider
+values without a table rebuild.

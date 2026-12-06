@@ -13,12 +13,14 @@ each domain's own probe function directly (mirrors
 anything.
 """
 
+import pandas as pd
 import pytest
 from fastmcp import Client
 
 import maverick
 from maverick.backtesting import backtesting_extra_available
 from maverick.backtesting import tools as backtesting_tools
+from maverick.market_data.crypto import CCXTFetcher
 from maverick.research import research_extra_available
 from maverick.research import tools as research_tools
 from maverick.server import assembly, prompts
@@ -26,8 +28,9 @@ from maverick.server.assembly import build_server
 
 CORE_TOOL_NAMES = frozenset(
     {
-        # market_data (7)
+        # market_data (8)
         "market_data_get_price_history",
+        "market_data_get_intraday_history",
         "market_data_get_price_history_batch",
         "market_data_get_quote",
         "market_data_get_stock_fundamentals",
@@ -63,17 +66,19 @@ CORE_TOOL_NAMES = frozenset(
         "portfolio_journal_list_trades",
         "portfolio_journal_review",
         "portfolio_get_strategy_performance",
-        # technical (4)
+        # technical (5)
         "technical_get_rsi_analysis",
         "technical_get_macd_analysis",
         "technical_get_support_resistance",
         "technical_get_full_technical_analysis",
+        "technical_get_intraday_full_analysis",
     }
 )
 
 BACKTESTING_TOOL_NAMES = frozenset(
     {
         "backtesting_run_backtest",
+        "backtesting_run_intraday_backtest",
         "backtesting_optimize_strategy",
         "backtesting_walk_forward_analysis",
         "backtesting_monte_carlo_simulation",
@@ -96,10 +101,10 @@ RESEARCH_TOOL_NAMES = frozenset(
     }
 )
 
-assert len(CORE_TOOL_NAMES) == 38
-assert len(BACKTESTING_TOOL_NAMES) == 12
+assert len(CORE_TOOL_NAMES) == 40
+assert len(BACKTESTING_TOOL_NAMES) == 13
 assert len(RESEARCH_TOOL_NAMES) == 3
-assert len(CORE_TOOL_NAMES | BACKTESTING_TOOL_NAMES | RESEARCH_TOOL_NAMES) == 53
+assert len(CORE_TOOL_NAMES | BACKTESTING_TOOL_NAMES | RESEARCH_TOOL_NAMES) == 56
 
 
 async def _tool_names(mcp) -> set[str]:
@@ -163,7 +168,7 @@ class TestCoreToolSurface:
 
 
 class TestZeroExtraDegradation:
-    """A base install (neither extra) boots with only the 38 core tools and
+    """A base install (neither extra) boots with only the 40 core tools and
     2 prompts, and never raises -- simulated by monkeypatching every copy of
     each domain's own availability probe that assembly/tools/prompts call
     (assembly.py's own imported name gates service construction; each
@@ -210,6 +215,64 @@ class TestSmokeRoundTrip:
         assert payload["status"] == "success"
         assert payload["ticker"] == "AAPL"
         assert "trading_view" in payload["charts"]
+
+
+async def test_intraday_tools_round_trip_through_real_assembly(monkeypatch):
+    """All three tools use the same assembled provider and cached UTC bars."""
+    calls = []
+
+    async def history(self, symbol, start, end, interval):
+        calls.append((symbol, start, end, interval))
+        index = pd.date_range(start, end, freq="1h", inclusive="left", name="Date")
+        close = [100.0 + i * 0.01 + (i % 17) * 0.25 for i in range(len(index))]
+        return pd.DataFrame(
+            {
+                "Open": close,
+                "High": [value + 1 for value in close],
+                "Low": [value - 1 for value in close],
+                "Close": close,
+                "Volume": [12.5] * len(index),
+            },
+            index=index,
+        )
+
+    monkeypatch.setattr(CCXTFetcher, "intraday_history", history)
+    async with Client(build_server()) as client:
+        market = await client.call_tool(
+            "market_data_get_intraday_history",
+            {"ticker": "BINANCE:BTC/USDT", "interval": "1h", "bars": 220},
+        )
+        technical = await client.call_tool(
+            "technical_get_intraday_full_analysis",
+            {"ticker": "BINANCE:BTC/USDT", "interval": "1h", "bars": 220},
+        )
+        backtest = None
+        if backtesting_extra_available():
+            backtest = await client.call_tool(
+                "backtesting_run_intraday_backtest",
+                {
+                    "symbol": "BINANCE:BTC/USDT",
+                    "interval": "1h",
+                    "bars": 220,
+                    "fast_period": 2,
+                    "slow_period": 3,
+                },
+            )
+
+    assert market.data["status"] == "success"
+    assert market.data["record_count"] == 220
+    assert market.data["index"][0].endswith("Z")
+    assert technical.data["status"] == "success"
+    assert technical.data["analysis_metadata"]["interval"] == "1h"
+    assert technical.data["analysis_metadata"]["bars_analyzed"] == 220
+    assert "+00:00" in technical.data["analysis_metadata"]["as_of"]
+    if backtest is not None:
+        assert backtest.data["status"] == "success"
+        assert backtest.data["interval"] == "1h"
+        assert backtest.data["bar_frequency"] == "1h"
+        assert backtest.data["annualization"] == "365D"
+        assert "T" in backtest.data["start_date"]
+    assert len(calls) == 1
 
 
 async def test_tool_annotations_serialize_camel_case_on_the_wire():

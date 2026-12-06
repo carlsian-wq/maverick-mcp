@@ -31,14 +31,21 @@ config or a database forward from a pre-v1.0 install, read
   (`[backtesting]`, `[research]`); each degrades to zero registered tools
   with one warning when its extra is absent.
 - `maverick/market_data/crypto.py`: optional public CCXT spot quotes and UTC
-  daily candles. The `[crypto]` extra adds no tools and no credential support.
+  daily/intraday candles. The `[crypto]` extra adds no credential support.
+  Dedicated intraday history/analysis tools are core; the intraday backtest
+  also requires `[backtesting]`. Daily tool signatures and schemas stay separate.
 - `maverick/server/`: FastMCP assembly (`assembly.py`), the CLI entry point
   (`app.py`), and prompts (`prompts.py`). Nothing imports `maverick.server`.
+- `exchange_mcp/`: independent read-only exchange-account MCP servers
+  (`hyperliquid-mcp`, `bitunix-mcp`). Shares `common/` helpers for REST clients,
+  credentials (Windows Credential Manager via `keyring`), pagination cursors,
+  and tool annotations. No order placement, cancellation, or trading capability.
 - `tests/`: primary pytest suite, mirroring the domain tree plus
   `tests/structure` (file-size, env-access, naming, and dependency rules),
-  `tests/server`, and `tests/evals`.
-- `scripts/`: local utility scripts (the `.mcpb` bundle builder and the
-  indicator golden-fixture recorder).
+  `tests/server`, `tests/exchange_mcp`, and `tests/evals`.
+- `scripts/`: local utility scripts (the `.mcpb` bundle builder, the
+  indicator golden-fixture recorder, and `configure_exchange_credentials.py`
+  for importing exchange credentials into Windows Credential Manager).
 - `tools/`: `check_docs_catalog.py`, the checker behind `make docs-check`.
 - `evals/`: tool-surface trace harness and local review UI for error
   analysis. Read `evals/tool_surface/README.md` before any `make eval-*`
@@ -54,6 +61,8 @@ Durable detail belongs in `docs/`.
 - `docs/CATALOG.md`: status of current, historical, archived, and deleted docs.
 - `ARCHITECTURE.md`: package layout, service boundaries, and data flow.
 - `docs/runbooks/mcp-clients.md`: transports and per-client MCP setup.
+- `docs/runbooks/exchange-accounts.md`: independent read-only exchange account
+  MCP servers (Hyperliquid, Bitunix), credential setup, and tool reference.
 - `docs/runbooks/database-setup.md`: SQLite/PostgreSQL setup.
 - `docs/runbooks/migrating-to-v1.md`: config/database migration from pre-v1.0.
 - `docs/features/portfolio.md`: portfolio persistence and cost-basis behavior.

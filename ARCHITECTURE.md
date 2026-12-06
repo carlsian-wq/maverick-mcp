@@ -1,17 +1,22 @@
 # Architecture
 
-MaverickMCP is a local FastMCP server. The entire system lives in the
+MaverickMCP is a local FastMCP server. The primary system lives in the
 `maverick/` package: a shared platform seam, six business domains, and a
-`server/` package that assembles them. There is no other package; the legacy
-`maverick_mcp/` tree was deleted at the v1.0.0 cutover.
+`server/` package that assembles them. The legacy `maverick_mcp/` tree was
+deleted at the v1.0.0 cutover. A separate `exchange_mcp/` package provides
+independent read-only exchange-account MCP servers (Hyperliquid and Bitunix).
 
 ## Runtime Shape
 
 ```text
-MCP clients (Claude Desktop, Claude Code, Cursor, VS Code, Codex, ...)
-  -> maverick.server (FastMCP assembly, stdio/http transports)
+MCP clients (Claude Desktop, Claude Code, Cursor, VS Code, Codex, OpenCode, ...)
+  -> maverick.server (FastMCP assembly, stdio/http transports)     [56 tools]
   -> per-domain tools -> services -> data/providers
   -> maverick.platform (db, cache, http, telemetry, llm)
+
+  -> exchange_mcp.hyperliquid (independent FastMCP, stdio)          [3 tools]
+  -> exchange_mcp.bitunix (independent FastMCP, stdio)               [3 tools]
+     -> exchange_mcp.common (REST clients, normalizers, credentials)
 ```
 
 ## Package Layout
@@ -33,6 +38,22 @@ maverick/
 ├── backtesting/            # [backtesting] extra: VectorBT engine + strategies
 ├── research/                # [research] extra: LangGraph research workflow
 └── server/                   # FastMCP assembly, CLI entry point, prompts
+
+exchange_mcp/
+├── common/             # shared REST client, normalizers, credentials, cursors
+│   ├── config.py       #   env var loading for HYPERLIQUID_* and BITUNIX_* vars
+│   ├── credentials.py  #   Windows Credential Manager (keyring) access
+│   ├── http.py         #   httpx-based REST client with retries
+│   ├── cursors.py      #   opaque pagination cursor encoding/decoding
+│   └── tools.py        #   READ_ONLY_ANNOTATIONS, account_tool wrapper
+├── hyperliquid/        # Hyperliquid perpetual + spot (public address only)
+│   ├── server.py       #   build_server() -> FastMCP with 3 read-only tools
+│   ├── client.py       #   direct httpx client for /info endpoint
+│   └── app.py          #   CLI entry point (hyperliquid-mcp)
+└── bitunix/            # Bitunix USDT-futures (signed reads via Credential Manager)
+    ├── server.py       #   build_server() -> FastMCP with 3 read-only tools
+    ├── client.py       #   direct httpx client with HMAC-SHA256 signing
+    └── app.py          #   CLI entry point (bitunix-mcp)
 ```
 
 ## The Platform Seam
@@ -60,14 +81,17 @@ enter only through `platform/`.
 - `market_data/`: quote/history/fundamentals/market-overview reads, backed
   by `yfinance` (no API key required). With the `[crypto]` extra, canonical
   CCXT spot symbols (`EXCHANGE:BASE/QUOTE`, e.g. `BINANCE:BTC/USDT`) are
-  routed to public exchange endpoints for quotes and UTC daily OHLCV. Market
-  movers come from finviz, falling back to a `yfinance` batch scan. When a
+  routed to public exchange endpoints for quotes and UTC daily OHLCV. A
+  sibling `IntradayMarketDataService` adds `1m`, `5m`, `15m`, `1h`, and `4h`
+  candles with independent timestamp-aware storage and incremental coverage.
+  Market movers come from finviz, falling back to a `yfinance` batch scan. When a
   symbol shaped like a dotted class share (`BRK.B`: one to five letters, a
   dot, one letter) returns no data, `YFinanceFetcher` retries it once with
   Yahoo's dash spelling (`BRK-B`). A symbol that returns data is never
   rewritten, so exchange suffixes such as `VOD.L` keep working.
 - `technical/`: RSI, MACD, support/resistance, and full technical analysis
-  built on `market_data`'s price history.
+  built on `market_data`'s daily price history, plus a dedicated full-analysis
+  path over the sibling intraday service.
 - `screening/`: Maverick bullish, bearish, and supply/demand screens;
   computes and persists its own snapshot tables.
 - `portfolio/`: position tracking with average-cost-basis, the risk
@@ -75,7 +99,8 @@ enter only through `platform/`.
   sibling services (`PortfolioService`, `JournalService`) share one engine.
 - `backtesting/` (`[backtesting]` extra): VectorBT-powered engine, 12
   rule-based strategy templates plus 8 ML strategy classes, optimization,
-  walk-forward analysis, and Monte Carlo simulation.
+  walk-forward analysis, and Monte Carlo simulation. A dedicated intraday
+  service reuses rule-based signals with interval frequency and 24/7 annualization.
 - `research/` (`[research]` extra): a sequential LangGraph workflow --
   plan, search via Exa or SearXNG (`RESEARCH_SEARCH_BACKEND`),
   validate/score sources, synthesize with a BYOK LLM.
@@ -83,9 +108,10 @@ enter only through `platform/`.
 Extras degrade gracefully: with `[backtesting]`/`[research]` not installed,
 each domain's `tools.register()` logs one warning and registers zero tools
 instead of raising, so a base install still boots and serves the other
-domains normally. The `[crypto]` extra adds no tools; its lazy `ccxt` import
-only affects exchange-qualified requests, which report the install command
-when the package is absent.
+domains normally. The `[crypto]` extra does not gate registration: dedicated
+intraday history/analysis tools are core, and the intraday backtest follows
+`[backtesting]`. The lazy `ccxt` import affects only exchange-qualified
+requests, which report the install command when the package is absent.
 
 ## Server Assembly
 
@@ -96,14 +122,17 @@ rationale):
 1. `platform.config.get_platform_settings()` resolves one shared `Engine`
    and one shared `Cache`.
 2. `MarketDataService` is constructed first (its schema creation is eager;
-   every other domain's is lazy via `ensure_schema`).
-3. `ScreeningService`, `PortfolioService`, and `TechnicalService` each
-   receive that one `MarketDataService` instance.
+   every other domain's is lazy via `ensure_schema`). Its intraday sibling
+   shares the engine and public `CCXTFetcher` but owns separate schema,
+   interval settings, and page size.
+3. `ScreeningService` and `PortfolioService` receive the daily
+   `MarketDataService`; `TechnicalService` also receives the intraday sibling.
 4. `JournalService` is portfolio's standalone sibling (the shared engine,
    its own tables), wired into `portfolio.tools.configure`'s optional
    `journal_service` parameter.
-5. `BacktestingService`/`ResearchService` are constructed, and their
-   heavy-dependency modules imported, only when their extras are installed.
+5. Daily/intraday `BacktestingService` instances and `ResearchService` are
+   constructed, and their heavy-dependency modules imported, only when their
+   extras are installed.
 6. Per domain: `configure(...)` then `register(mcp)`.
 
 `maverick/server/app.py` is the CLI entry point (`python -m maverick.server`
@@ -113,15 +142,36 @@ every domain in the import graph.
 
 ## MCP Surface
 
-- **38 core tools**: `market_data_*` (7), `screening_*` (6),
+The `maverick-mcp` server exposes 56 tools (40 core + 13 backtesting + 3 research).
+Two independent exchange-account MCP servers each expose 3 read-only tools.
+
+### maverick-mcp (56 tools)
+
+- **40 core tools**: `market_data_*` (8), `screening_*` (6),
   `portfolio_*` (21, including risk dashboard, watchlist, and journal),
-  `technical_*` (4).
-- **12 `backtesting_*` tools** (`[backtesting]` extra).
+  `technical_*` (5).
+- **13 `backtesting_*` tools** (`[backtesting]` extra).
 - **3 `research_*` tools** (`[research]` extra).
 - **3 prompts**: `analyze_stock`, `review_portfolio`, and
   `run_backtest_workflow` (registered only with `[backtesting]`).
 - **1 resource**: `portfolio://my-holdings`, a passive AI-context snapshot
   of the default portfolio.
+
+### Independent exchange account MCPs (3 tools each)
+
+- **hyperliquid** (`hyperliquid-mcp`): `hyperliquid_get_balances`,
+  `hyperliquid_get_positions`, `hyperliquid_get_fill_history`.
+  Reads perpetual and spot balances/positions/fills for a public 0x address.
+  No private key is used or stored.
+- **bitunix** (`bitunix-mcp`): `bitunix_get_balances`, `bitunix_get_positions`,
+  `bitunix_get_fill_history`. Reads USDT-futures balances/positions/fills using
+  HMAC-SHA256 signed requests. Credentials stored in Windows Credential Manager
+  via `keyring`, never in `.env`.
+
+All exchange-account tools declare `readOnlyHint: true` and `destructiveHint: false`.
+No order placement, cancellation, transfers, or withdrawals are implemented.
+Monetary values are returned as decimal strings. Timestamps are UTC ISO 8601.
+Pagination uses opaque continuation cursors.
 
 Every tool declares `readOnlyHint: true` unless it mutates state (adding,
 removing, or clearing positions/watchlists/journal entries, recomputing a
@@ -177,6 +227,28 @@ including updates. Nullable `md_stocks.history_refreshed_at` and
 `history_generation` columns migrate additively; older rows refresh on access.
 See the [database runbook](docs/runbooks/database-setup.md#adjusted-history-freshness)
 for freshness and provider limits.
+
+## Intraday crypto snapshots
+
+`md_price_bars` remains daily-only. Independent SQLAlchemy metadata creates
+`md_intraday_series` and `md_intraday_bars` in the same database. A series row
+per `(stock_id, interval)` owns the refresh generation, freshness timestamp,
+and continuous half-open coverage; bars are unique per `(series_id,
+bar_timestamp)` and retain UTC instants. SQLite localizes its naive return
+values to UTC, while PostgreSQL converts aware values to UTC.
+
+Requests within fresh continuous coverage need no provider call. Adjacent
+expansions merge coverage, disjoint requests replace only the active coverage
+window while retaining physical bars, and current tails refresh after an
+interval-specific TTL so a provisional candle can be revised. Each provider
+refresh reserves a generation before I/O and commits bars plus coverage only
+if that generation is still current. Failed, incomplete, or superseded
+responses preserve the last accepted snapshot. Public CCXT pagination and
+bounded transient retries remain separate from the daily provider method.
+
+Intraday backtests map intervals to `1min`, `5min`, `15min`, `1h`, or `4h` and
+use `year_freq="365D"`; daily backtests retain `freq="D"` and
+`year_freq="252D"`.
 
 ## Observed price levels
 

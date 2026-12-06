@@ -1,9 +1,11 @@
 """MCP tool registrations for technical. Top layer: imports service and below."""
 
+from datetime import datetime
 from typing import Any
 
 from fastmcp import FastMCP
 
+from maverick.market_data.types import IntradayInterval
 from maverick.technical.service import TechnicalService
 
 _READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
@@ -111,15 +113,50 @@ async def technical_get_full_technical_analysis(
         return {"status": "error", "error": str(exc)}
 
 
+async def technical_get_intraday_full_analysis(
+    ticker: str,
+    interval: IntradayInterval = "1h",
+    bars: int = 500,
+    start_datetime: str | None = None,
+    end_datetime: str | None = None,
+) -> dict[str, Any]:
+    """Full technical analysis on the selected intraday bar frequency.
+
+    ISO 8601 bounds are passed to market data, which normalizes naive and
+    timezone-aware values to UTC. Indicator periods and levels use bar counts.
+    """
+    try:
+        service = _require_service()
+        start = (
+            datetime.fromisoformat(start_datetime)
+            if start_datetime is not None
+            else None
+        )
+        end = datetime.fromisoformat(end_datetime) if end_datetime is not None else None
+        result = await service.get_intraday_full_analysis(
+            ticker,
+            interval=interval,
+            bars=bars,
+            start=start,
+            end=end,
+        )
+        payload = result.model_dump()
+        payload["status"] = "success"
+        return payload
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
 _TOOLS = (
     technical_get_rsi_analysis,
     technical_get_macd_analysis,
     technical_get_support_resistance,
     technical_get_full_technical_analysis,
+    technical_get_intraday_full_analysis,
 )
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all four technical tools on `mcp`, all honestly read-only."""
+    """Register all five technical tools on `mcp`, all honestly read-only."""
     for fn in _TOOLS:
         mcp.tool(name=fn.__name__, annotations=_READ_ONLY_ANNOTATIONS)(fn)

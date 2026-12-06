@@ -146,7 +146,7 @@ async def backtesting(transport, output, rows):
             (output / f"{transport}-tools.json").write_text(
                 json.dumps(names, indent=2) + "\n"
             )
-            assert len(names) == 53
+            assert len(names) == 56
             calls = [
                 (
                     "list_strategies",
@@ -286,6 +286,7 @@ async def backtesting(transport, output, rows):
             )
             errors = [
                 ("run_backtest", {"symbol": "EMPTY", **DATES}),
+                ("run_intraday_backtest", {"symbol": "AAPL", "bars": 10}),
                 ("compare_strategies", {"symbol": "BAD", **DATES}),
                 ("backtest_portfolio", {"symbols": ["BAD"], **DATES}),
                 (

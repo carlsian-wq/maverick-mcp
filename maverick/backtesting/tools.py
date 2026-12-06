@@ -12,13 +12,13 @@ so tests can `monkeypatch.setattr(tools, "_backtesting_extra_available", ...)` t
 extra's absence without needing to actually uninstall vectorbt) and registers zero tools with one
 clear warning log if it's missing -- the base install must boot with no traceback.
 
-**readOnlyHint.** All 12 tools are marked `readOnlyHint=True`: grepping the legacy
+**readOnlyHint.** All 13 tools are marked `readOnlyHint=True`: grepping the legacy
 `maverick_mcp/api/routers/backtesting.py` for every surviving tool finds zero persistence call
 sites (see `service.py`'s module docstring), so none of these tools mutate server-side state --
 they only fetch market data and compute.
 
 Tool functions 8-11 (the ML-strategy tools) live in `tools_ml.py`, split out to keep this file
-under the repo's 500-line-per-file cap; `_READ_ONLY_TOOLS` below still registers all 12.
+under the repo's 500-line-per-file cap; `_READ_ONLY_TOOLS` below still registers all 13.
 
 **Tool 12, `backtesting_parse_strategy`,** is unlike the other 11: it needs no
 `BacktestingService`/`vectorbt` at all (`strategies.parser.StrategyParser` is pure-Python plus,
@@ -50,8 +50,12 @@ from maverick.backtesting.tools_support import (
     backtesting_extra_available as _backtesting_extra_available,
 )
 from maverick.backtesting.tools_support import (
+    require_intraday_service as _require_intraday_service,
+)
+from maverick.backtesting.tools_support import (
     require_service as _require_service,
 )
+from maverick.market_data.types import IntradayInterval
 
 if TYPE_CHECKING:
     from maverick.backtesting.service import BacktestingService  # noqa: F401
@@ -87,6 +91,54 @@ async def backtesting_run_backtest(
             strategy=strategy,
             start_date=start_date,
             end_date=end_date,
+            initial_capital=initial_capital,
+            fast_period=fast_period,
+            slow_period=slow_period,
+            period=period,
+            oversold=oversold,
+            overbought=overbought,
+            signal_period=signal_period,
+            std_dev=std_dev,
+            lookback=lookback,
+            threshold=threshold,
+            z_score_threshold=z_score_threshold,
+            breakout_factor=breakout_factor,
+        )
+        return success_payload(result)
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+async def backtesting_run_intraday_backtest(
+    symbol: str,
+    strategy: str = "sma_cross",
+    interval: IntradayInterval = "1h",
+    bars: int = 1000,
+    start_datetime: str | None = None,
+    end_datetime: str | None = None,
+    initial_capital: float = 10000.0,
+    fast_period: int | None = None,
+    slow_period: int | None = None,
+    period: int | None = None,
+    oversold: float | None = None,
+    overbought: float | None = None,
+    signal_period: int | None = None,
+    std_dev: float | None = None,
+    lookback: int | None = None,
+    threshold: float | None = None,
+    z_score_threshold: float | None = None,
+    breakout_factor: float | None = None,
+) -> dict[str, Any]:
+    """Run a single-strategy backtest on public spot-market intraday candles."""
+    try:
+        service = _require_intraday_service()
+        result = await service.run_backtest(
+            symbol,
+            strategy=strategy,
+            interval=interval,
+            bars=bars,
+            start_datetime=start_datetime,
+            end_datetime=end_datetime,
             initial_capital=initial_capital,
             fast_period=fast_period,
             slow_period=slow_period,
@@ -284,11 +336,12 @@ _READ_ONLY_TOOLS = (
     backtesting_analyze_market_regimes,
     backtesting_create_strategy_ensemble,
     backtesting_parse_strategy,
-)  # all 12: nothing persists (see module docstring), so nothing is non-read-only.
+    backtesting_run_intraday_backtest,
+)  # all 13: nothing persists (see module docstring), so nothing is non-read-only.
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all 12 `backtesting_*` tools, or zero of them with one clear warning log if the
+    """Register all 13 `backtesting_*` tools, or zero of them with one clear warning log if the
     `[backtesting]` extra isn't installed -- the phase's availability contract. Never raises
     either way."""
     if not _backtesting_extra_available():

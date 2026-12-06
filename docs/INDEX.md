@@ -16,6 +16,8 @@ rather than the whole knowledge base up front.
   Read before changing domain layering or adding a package.
 - `runbooks/mcp-clients.md` - transports and per-client MCP setup. Read when
   connecting any client, changing transports, or debugging tool registration.
+- `runbooks/exchange-accounts.md` - independent read-only exchange account MCP
+  servers (Hyperliquid, Bitunix), credential setup, and tool reference.
 - `testing/README.md` - test commands, markers, and focused-suite guidance.
 
 ## Current Product And Technical Docs
@@ -25,7 +27,8 @@ rather than the whole knowledge base up front.
   position-aware analysis behavior.
 - `features/deep-research.md` - Research agent capabilities, providers, and
   configuration.
-- `runbooks/database-setup.md` - SQLite/PostgreSQL setup and schema creation.
+- `runbooks/database-setup.md` - SQLite/PostgreSQL setup, daily history freshness,
+  and independent public-crypto intraday storage/coverage.
 - `runbooks/self-contained-setup.md` - full local setup with market data.
 - `runbooks/migrating-to-v1.md` - config/database migration from pre-v1.0
   installs.
@@ -45,6 +48,8 @@ rather than the whole knowledge base up front.
   queue, reproduced correctness findings, and distribution gates.
 - `exec-plans/completed/2026-10-04-correctness-and-reliability.md` - completed
   sixteen-task plan, verification record, and remaining product/release gates.
+- `design-docs/2026-12-06-intraday-support.md` - Phase 3 design for public CCXT
+  intraday storage, caching, technical analysis, backtesting, and dedicated tools.
 
 - `design-docs/2026-07-18-mcp-modernization.md` - approved v1.0 modernization
   design and migration plan.

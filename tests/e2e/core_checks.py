@@ -153,6 +153,15 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
     """Verify market-data payloads, calendars, caches, and provider errors."""
     await c.call(
         client,
+        "intraday-history-requires-canonical-spot-symbol",
+        "market_data_get_intraday_history",
+        {"ticker": "AAPL"},
+        status="error",
+        expected="Equity symbols are rejected before provider I/O",
+        check=lambda p: "EXCHANGE:BASE/QUOTE" in p["error"],
+    )
+    await c.call(
+        client,
         "screens-empty-universe",
         "screening_run_screens",
         status="error",
@@ -571,6 +580,15 @@ async def screening_technical_checks(c: Checks, client: Any) -> None:
         "technical_get_support_resistance",
         {"ticker": "AAPL", "days": 0},
         status="error",
+    )
+    await c.call(
+        client,
+        "intraday-technical-requires-canonical-spot-symbol",
+        "technical_get_intraday_full_analysis",
+        {"ticker": "AAPL"},
+        status="error",
+        expected="Intraday analysis rejects equity symbols before provider I/O",
+        check=lambda p: "EXCHANGE:BASE/QUOTE" in p["error"],
     )
 
 
@@ -1166,9 +1184,9 @@ async def run(transport: str, evidence_root: Path) -> bool:
             }
             c.verify(
                 "core-tool-count",
-                "38 core tools registered",
+                "40 core tools registered",
                 len(expected_tools),
-                len(expected_tools) == 38,
+                len(expected_tools) == 40,
             )
             await market_checks(c, client, state)
             await screening_technical_checks(c, client)

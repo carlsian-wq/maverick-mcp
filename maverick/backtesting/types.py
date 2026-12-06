@@ -162,6 +162,14 @@ class RunBacktestResult(BacktestResult):
     analysis: BacktestAnalysis
 
 
+class IntradayRunBacktestResult(RunBacktestResult):
+    """Intraday-only result metadata; the daily result shape stays unchanged."""
+
+    interval: str
+    bar_frequency: str
+    annualization: str
+
+
 # -- optimize_strategy ----------------------------------------------------
 
 

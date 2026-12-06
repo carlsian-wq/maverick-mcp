@@ -53,13 +53,21 @@ def verify_core_wheel_installation() -> None:
         assert get_platform_settings().database.url == database_url
         server = build_server()
         names = {tool.name for tool in await server.list_tools()}
-        assert len(names) == 38, names
+        assert len(names) == 40, names
+        assert "market_data_get_intraday_history" in names
+        assert "technical_get_intraday_full_analysis" in names
         assert "portfolio_get_my_portfolio" in names
         assert not any(name.startswith(("research_", "backtesting_")) for name in names)
         async with Client(server) as client:
             response = await client.call_tool("portfolio_get_my_portfolio", {})
+            intraday = await client.call_tool(
+                "market_data_get_intraday_history",
+                {"ticker": "BINANCE:BTC/USDT", "interval": "1h", "bars": 1},
+            )
         assert response.data["status"] == "success", response.data
         assert response.data["positions"] == [], response.data
+        assert intraday.data["status"] == "error", intraday.data
+        assert "uv sync --extra crypto" in intraday.data["error"], intraday.data
 
     with tempfile.TemporaryDirectory() as temporary:
         database_path = Path(temporary) / "core-smoke.db"
@@ -72,8 +80,14 @@ def verify_core_wheel_installation() -> None:
         for name in tuple(os.environ):
             if name.startswith(("REDIS_", "LLM_", "EXA_", "RESEARCH_", "SEARXNG_")):
                 os.environ.pop(name)
-        with patch.object(socket.socket, "connect", block_network):
-            asyncio.run(smoke())
+        # Windows creates the ProactorEventLoop's local self-pipe with connect().
+        # Create it before blocking connections made by imports or tool calls.
+        loop = asyncio.new_event_loop()
+        try:
+            with patch.object(socket.socket, "connect", block_network):
+                loop.run_until_complete(smoke())
+        finally:
+            loop.close()
         assert database_path.is_file()
     print(
         f"Core wheel passed: {origin}; optional packages/tools absent; offline call succeeded"

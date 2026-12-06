@@ -13,11 +13,11 @@ remains historical evidence of the reproduced failures.
 | Area | Grade | Current evidence and remaining limit |
 | --- | --- | --- |
 | `maverick/platform/` | A | Redis expiry, status-based breaker failures, and memory SQLite lifetime/cancellation have regressions; all 14 import contracts hold. |
-| `maverick/market_data/` | B | SQLite/PostgreSQL upserts, snapshot generations, partial-response preservation, and additive migration verified. Exchange holidays and local dates are tested for the supported suffixes. Additional calendars, provider accuracy, 24-hour refresh latency, and leading-gap ambiguity remain limits. |
-| `maverick/technical/` | A | Golden indicator tests and requested-window observed levels pass; synthetic percentage levels removed. |
+| `maverick/market_data/` | B | SQLite/PostgreSQL upserts, snapshot generations, partial-response preservation, additive migration, and interval-aware intraday coverage/concurrency verified. Exchange holidays and local dates are tested for the supported suffixes. Additional calendars, provider accuracy, refresh latency, and leading-gap ambiguity remain limits. |
+| `maverick/technical/` | A | Golden indicator tests and requested-window observed levels pass; intraday analysis reuses those indicators with UTC metadata and bar-based windows. Synthetic percentage levels removed. |
 | `maverick/screening/` | B | Layering and rubric behavior tested; default-universe choice remains deferred. |
 | `maverick/portfolio/` | A | Concurrent writes, journal precision/validation, ATR units, correlation diagonals, and watchlist discovery verified. Existing documented storage precision limits still apply. |
-| `maverick/backtesting/` | B | Causal features/weights, 252-session metrics, nullable profit factors, durations, and bounded MCP responses verified. Strategy effectiveness and live execution behavior are not evaluated. |
+| `maverick/backtesting/` | B | Causal features/weights, daily 252-session metrics, intraday interval frequency/365-day annualization, nullable profit factors, durations, and bounded MCP responses verified. Strategy effectiveness and live execution behavior are not evaluated. |
 | `maverick/research/` | B | Citations/routing/evidence errors and actual SDK request serialization tested offline. Live provider availability and answer quality are unverified. |
-| `maverick/server/` | A | Assembly exposes 38 core or 53 full tools; real core-only installed-wheel smoke passes outside the checkout. |
+| `maverick/server/` | A | Assembly exposes 40 core or 56 full tools; all three intraday tools round-trip through real assembly with a synthetic provider, and the core-only installed-wheel check remains outside the checkout. |
 | Packaging and delivery | B | Direct wheel and sdist exclusions, extracted-source checks, and container persistence verified. CI lanes added; PyPI ownership and registry command/image pairing remain separate release gates. |

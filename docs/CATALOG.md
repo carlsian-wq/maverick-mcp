@@ -32,6 +32,7 @@ Status labels:
 | `exec-plans/active/2026-07-20-phase-9-distribution.md` | current | engineering | Phase 9 execution plan (distribution and registry rollout). |
 | `exec-plans/active/2026-09-05-open-items-remediation.md` | current | engineering | Execution plan for the 2026-09 open-items remediation (25 tasks: triage, contributor fixes, deps, FastMCP 4, SearXNG, v1.1.0). |
 | `design-docs/2026-10-04-project-review.md` | current | engineering | Review evidence, maintenance outcomes, financial/runtime findings, and distribution gates. |
+| `design-docs/2026-12-06-intraday-support.md` | current | engineering | Implemented and verified Phase 3 design for CCXT intraday storage, caching, technical analysis, backtesting, and dedicated tools. |
 | `exec-plans/tech-debt-tracker.md` | current | engineering | Known debt, one line each. |
 | `product-specs/index.md` | current | product | Product spec index; no specs written yet. |
 | `generated/README.md` | current | docs | Describes `generated/`: hand-written registry drafts and release notes. |
@@ -51,7 +52,8 @@ Status labels:
 | `features/portfolio.md` | current | product/engineering | Portfolio persistence and cost-basis behavior. |
 | `features/deep-research.md` | current | engineering | Research agent behavior and configuration. |
 | `runbooks/mcp-clients.md` | current | operations | Transports and per-client MCP setup (Claude Desktop, Claude Code, VS Code, GitHub Copilot CLI, Codex CLI, Cursor, OpenCode, Antigravity CLI). OpenCode V2 config verified against current vendor docs and OpenCode 2.4.3/FastMCP 4.1.3 on 2026-12-05; other clients verified 2026-09-26. |
-| `runbooks/database-setup.md` | current | operations | Database setup, additive schema creation, targeted PostgreSQL widening, and daily-history calendars/freshness for stocks and crypto. |
+| `runbooks/exchange-accounts.md` | current | operations | Independent read-only exchange account MCP servers (Hyperliquid, Bitunix), credential setup via Windows Credential Manager, and tool reference. |
+| `runbooks/database-setup.md` | current | operations | Database setup, additive schema creation, targeted PostgreSQL widening, daily-history calendars/freshness, and public-crypto intraday coverage/storage. |
 | `runbooks/self-contained-setup.md` | current | operations | Full local setup. |
 | `runbooks/migrating-to-v1.md` | current | operations | Config/database migration guide from pre-v1.0 installs. |
 | `runbooks/releasing.md` | current | operations | Owner-run publish sequence: PyPI, official MCP Registry, GHCR, third-party registries, `.mcpb` release asset. |

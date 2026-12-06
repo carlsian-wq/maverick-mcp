@@ -31,12 +31,14 @@ same `sma_long` check, which also guarantees `Close` is real before
 """
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
 
 from maverick.market_data.service import MarketDataService
+from maverick.market_data.service_intraday import IntradayMarketDataService
+from maverick.market_data.types import IntradayInterval
 from maverick.technical import indicators
 from maverick.technical.analysis import (
     analyze_bollinger,
@@ -163,8 +165,11 @@ class TechnicalService:
         self,
         market_data: MarketDataService,
         settings: TechnicalSettings | None = None,
+        *,
+        intraday_market_data: IntradayMarketDataService | None = None,
     ) -> None:
         self._market_data = market_data
+        self._intraday_market_data = intraday_market_data
         self._settings = settings or get_technical_settings()
 
     @property
@@ -358,6 +363,70 @@ class TechnicalService:
                 analysis_metadata={
                     "bars_analyzed": len(df),
                     "as_of": df.index[-1].strftime("%Y-%m-%d"),
+                },
+            )
+
+        return await self._run(_impl())
+
+    async def get_intraday_full_analysis(
+        self,
+        ticker: str,
+        interval: IntradayInterval = "1h",
+        bars: int = 500,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> FullTechnicalAnalysis:
+        """Run full analysis on intraday bars, with bar-based levels and warmup."""
+        settings = self._settings
+        intraday_market_data = self._intraday_market_data
+        if intraday_market_data is None:
+            raise ValueError(
+                "Intraday market data is not configured; pass "
+                "intraday_market_data=IntradayMarketDataService(...) to "
+                "TechnicalService."
+            )
+
+        async def _impl() -> FullTechnicalAnalysis:
+            raw = await intraday_market_data.get_intraday_history(
+                symbol=ticker,
+                interval=interval,
+                start=start,
+                end=end,
+                bars=bars,
+            )
+            df = _prepare_frame(raw, settings)
+            _require(df, ticker, ("Close", "sma_long"), "full technical analysis")
+
+            trend = analyze_trend(df, settings)
+            rsi = analyze_rsi(df, settings)
+            macd = analyze_macd(df, settings)
+            stochastic = analyze_stochastic(df, settings)
+            bollinger = analyze_bollinger(df, settings)
+            volume = analyze_volume(df, settings)
+            levels = _levels(df, ticker, None, settings)
+            outlook = generate_outlook(trend, rsi, macd, stochastic)
+
+            as_of = pd.Timestamp(df.index[-1])
+            if as_of.tzinfo is None:
+                as_of = as_of.tz_localize("UTC")
+            else:
+                as_of = as_of.tz_convert("UTC")
+
+            return FullTechnicalAnalysis(
+                ticker=ticker.upper(),
+                current_price=float(df["Close"].iloc[-1]),
+                trend=trend,
+                outlook=outlook,
+                rsi=rsi,
+                macd=macd,
+                stochastic=stochastic,
+                bollinger=bollinger,
+                volume=volume,
+                levels=levels,
+                analysis_metadata={
+                    "bars_analyzed": len(df),
+                    "interval": interval,
+                    "as_of": as_of.isoformat(),
                 },
             )
 

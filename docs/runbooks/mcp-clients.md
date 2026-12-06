@@ -490,6 +490,81 @@ tools against the model's context, so enable only the servers you need.
 > `2.4.3` and FastMCP `4.1.3` on 2026-12-05 using the
 > [current MCP docs](https://opencode.ai/docs/mcp-servers).
 
+### Independent exchange account MCPs
+
+Alongside `maverick-mcp`, two independent read-only exchange-account MCP servers
+can be registered in the same OpenCode config. Each runs as a separate STDIO
+process with its own tool namespace:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "maverick-mcp": {
+        "type": "local",
+        "command": [
+          "uv",
+          "run",
+          "--no-sync",
+          "--directory",
+          "/path/to/maverick-mcp",
+          "maverick-mcp",
+          "--transport",
+          "stdio"
+        ],
+        "protocol": "2026-07-28"
+      },
+      "hyperliquid": {
+        "type": "local",
+        "command": [
+          "uv",
+          "run",
+          "--no-sync",
+          "--directory",
+          "/path/to/maverick-mcp",
+          "hyperliquid-mcp"
+        ],
+        "protocol": "2026-07-28"
+      },
+      "bitunix": {
+        "type": "local",
+        "command": [
+          "uv",
+          "run",
+          "--no-sync",
+          "--directory",
+          "/path/to/maverick-mcp",
+          "bitunix-mcp"
+        ],
+        "protocol": "2026-07-28"
+      }
+    }
+  }
+}
+```
+
+Prerequisites:
+
+- Hyperliquid: set `HYPERLIQUID_ADDRESS` in `.env` (public address only).
+- Bitunix: run `scripts/configure_exchange_credentials.py --apply` to import
+  credentials into Windows Credential Manager, or use `keyring` directly.
+
+See [exchange account setup](exchange-accounts.md) for full details.
+
+### Windows troubleshooting: reconnect and error 32
+
+**Stale MCP failure after restart.** If an MCP server shows as failed after an
+OpenCode restart, toggle it off and on: set `disabled: true` in the config, wait
+for the status to clear, then set `disabled: false` (or remove the key). This
+forces a clean reconnect without restarting OpenCode.
+
+**`uv sync` fails with Windows error 32 (file in use).** Running MCP server
+processes lock their executable. Stop only the affected MCP launch trees (the
+`uv.exe` / `maverick-mcp.exe` / `hyperliquid-mcp.exe` / `bitunix-mcp.exe`
+parent-child pairs) before running `uv sync`. Do not stop trading processes or
+OpenCode itself.
+
 ## Any Other Client
 
 There is nothing client-specific to configure. Supply one of:

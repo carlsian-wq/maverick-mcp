@@ -52,5 +52,34 @@ def get_market_data_settings() -> MarketDataSettings:
 
 
 def reset_market_data_settings() -> None:
-    """Clear the cached settings singleton (for tests)."""
+    """Clear the cached settings singletons (for tests)."""
     get_market_data_settings.cache_clear()
+    get_intraday_settings.cache_clear()
+
+
+class IntradaySettings(BaseModel):
+    """Bounds and freshness for public exchange candle history."""
+
+    default_bars: int = Field(
+        default_factory=lambda: _env_int("MD_INTRADAY_DEFAULT_BARS", 500)
+    )
+    max_bars: int = Field(
+        default_factory=lambda: _env_int("MD_INTRADAY_MAX_BARS", 50_000)
+    )
+    page_limit: int = Field(
+        default_factory=lambda: _env_int("MD_INTRADAY_PAGE_LIMIT", 500)
+    )
+    refresh_ttl_seconds: dict[str, int] = Field(
+        default_factory=lambda: {
+            "1m": 30,
+            "5m": 60,
+            "15m": 120,
+            "1h": 300,
+            "4h": 600,
+        }
+    )
+
+
+@lru_cache(maxsize=1)
+def get_intraday_settings() -> IntradaySettings:
+    return IntradaySettings()

@@ -117,6 +117,7 @@ class StubService:
         self.clear_cache_result = 3
         self.raise_on_price_history: Exception | None = None
         self.raise_on_quote: Exception | None = None
+        self.intraday: Any = None
 
     async def get_price_history(
         self, symbol: str, start: date | None, end: date | None
@@ -145,10 +146,22 @@ class StubService:
         return self.clear_cache_result
 
 
+class StubIntradayService:
+    def __init__(self) -> None:
+        self.calls = []
+        index = pd.date_range("2026-12-06 00:45", periods=2, freq="5min", tz="UTC")
+        self.result = _frame([index[0].date(), index[1].date()]).set_index(index)
+
+    async def get_intraday_history(self, *args) -> pd.DataFrame:
+        self.calls.append(args)
+        return self.result
+
+
 @pytest.fixture(autouse=True)
 def stub_service() -> Any:
     stub = StubService()
-    tools.configure(stub)  # ty: ignore[invalid-argument-type]  # duck-typed stub
+    stub.intraday = StubIntradayService()
+    tools.configure(stub, stub.intraday)  # ty: ignore[invalid-argument-type]  # duck-typed stubs
     yield stub
 
 
@@ -224,6 +237,32 @@ async def test_get_price_history_service_exception_returns_error_payload(
     result = await tools.get_price_history("AAPL")
 
     assert result == {"status": "error", "error": "boom"}
+
+
+async def test_get_intraday_history_returns_utc_interval_payload(stub_service):
+    result = await tools.get_intraday_history(
+        "binance:btc/usdt",
+        "5m",
+        bars=2,
+        start_datetime="2026-12-06T00:45:00Z",
+        end_datetime="2026-12-06T00:55:00Z",
+    )
+    assert result["status"] == "success"
+    assert result["ticker"] == "BINANCE:BTC/USDT"
+    assert result["interval"] == "5m"
+    assert result["record_count"] == 2
+    assert result["index"][0].endswith("Z")
+    assert stub_service.intraday.calls[0][0] == "binance:btc/usdt"
+    assert stub_service.intraday.calls[0][1] == "5m"
+    assert stub_service.intraday.calls[0][-1] == 2
+
+
+async def test_get_intraday_history_rejects_bad_timestamp_before_service(stub_service):
+    result = await tools.get_intraday_history(
+        "BINANCE:BTC/USDT", start_datetime="not-a-timestamp"
+    )
+    assert result["status"] == "error"
+    assert stub_service.intraday.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -432,12 +471,13 @@ async def test_clear_market_cache_service_exception_returns_error_payload(
 
 
 # ---------------------------------------------------------------------------
-# register: attaches seven tools with honest annotations
+# register: attaches eight tools with honest annotations
 # ---------------------------------------------------------------------------
 
 
 _EXPECTED_TOOL_NAMES = {
     "market_data_get_price_history",
+    "market_data_get_intraday_history",
     "market_data_get_price_history_batch",
     "market_data_get_quote",
     "market_data_get_stock_fundamentals",
@@ -447,7 +487,7 @@ _EXPECTED_TOOL_NAMES = {
 }
 
 
-async def test_register_attaches_seven_tools_with_market_data_prefix(stub_service):
+async def test_register_attaches_eight_tools_with_market_data_prefix(stub_service):
     mcp = FastMCP("test")
     tools.register(mcp)
 

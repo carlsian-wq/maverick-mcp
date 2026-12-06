@@ -25,20 +25,22 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 
 | Area | What you can do |
 | --- | --- |
-| Market data and technical analysis | Get quotes, historical prices, fundamentals, RSI, MACD, and observed support and resistance levels. |
+| Market data and technical analysis | Get quotes, daily and public-crypto intraday prices, fundamentals, RSI, MACD, and observed support and resistance levels. |
 | Stock screening | Run bullish, bearish, and supply/demand screens over symbols you have loaded. |
 | Portfolio tracking | Record positions, calculate average cost and profit or loss, review risk, manage watchlists, and keep a trade journal. |
-| Optional backtesting and research | Test strategies on historical data, compare results, or research companies and sectors with source citations. |
+| Optional backtesting and research | Test strategies on daily or public-crypto intraday data, compare results, or research companies and sectors with source citations. |
 
-The `v1.2.1` release has 38 core tools, 12 optional backtesting tools, and 3
+The `v1.2.1` release has 40 core tools, 13 optional backtesting tools, and 3
 optional research tools.
 
 Daily stock history supports US symbols and the exchange suffixes `.L`, `.T`,
 `.TO`, `.AX`, `.HK`, and `.DE`. Yahoo crypto pairs such as `BTC-USD` use a 24/7
 UTC calendar. With the `crypto` extra, canonical spot pairs such as
-`BINANCE:BTC/USDT` use public CCXT exchange data. Other stock exchange suffixes
-return a calendar error for history and tools that depend on it. See the
-[history coverage and freshness guide](docs/runbooks/database-setup.md#adjusted-history-freshness).
+`BINANCE:BTC/USDT` use public CCXT exchange data for daily history and for
+`1m`, `5m`, `15m`, `1h`, and `4h` candles. Other stock exchange suffixes return
+a calendar error for daily history and tools that depend on it. See the
+[history coverage and freshness guide](docs/runbooks/database-setup.md#adjusted-history-freshness)
+and [intraday crypto coverage](docs/runbooks/database-setup.md#intraday-crypto-coverage).
 
 ## Quick start
 
@@ -150,8 +152,9 @@ trade is a local record and does not submit an order to a broker.
 
 | Tool | Description |
 | --- | --- |
-| `market_data_get_price_history` | OHLCV price history for a ticker, stored locally and refreshed on access. |
-| `market_data_get_price_history_batch` | Price history for multiple tickers at once. |
+| `market_data_get_price_history` | Daily OHLCV price history for a ticker, stored locally and refreshed on access. |
+| `market_data_get_intraday_history` | Public CCXT spot candles at `1m`, `5m`, `15m`, `1h`, or `4h`, with UTC bounds and interval-aware caching. |
+| `market_data_get_price_history_batch` | Daily price history for multiple tickers at once. |
 | `market_data_get_quote` | A single quote, cached briefly. Returns an error when the selected provider has no usable price. |
 | `market_data_get_stock_fundamentals` | Valuation, financials, and trading stats from Yahoo Finance. |
 | `market_data_get_market_overview` | Indices, sector performance, top movers, and volatility. |
@@ -161,11 +164,20 @@ trade is a local record and does not submit an order to a broker.
 Yahoo crypto symbols use their normal `BASE-QUOTE` form, such as `BTC-USD`.
 CCXT requests must be explicit canonical spot symbols in `EXCHANGE:BASE/QUOTE`
 form, such as `BINANCE:BTC/USDT` or `KRAKEN:ETH/USD`. Quotes and daily OHLCV
-use the same tools and local cache as stocks. CCXT support is daily-only,
-public, and credential-free; it does not read exchange API keys, place orders,
-or add tools. Without the `crypto` extra, Yahoo symbols continue to work and an
-exchange-qualified request returns an install instruction for
-`uv sync --extra crypto`.
+use the same tools and local cache as stocks. Dedicated intraday tools support
+only CCXT spot symbols, not Yahoo pairs or equities. CCXT access is public and
+credential-free; it does not read exchange API keys or place orders. Without
+the `crypto` extra, Yahoo symbols continue to work and an exchange-qualified
+request returns an install instruction for `uv sync --extra crypto`.
+
+Intraday history and analysis default to 500 bars. `start_datetime` and
+`end_datetime` accept ISO 8601 timestamps and define a half-open `[start, end)`
+range; naive values mean UTC and aware values convert to UTC. Both bounds must
+align to the selected interval. When `start_datetime` is omitted, `bars`
+determines it from the end. An omitted end extends through the current
+provisional candle, including when a start is supplied. Requests are limited to
+50,000 bars by default. The current candle can change
+until it closes, and a later response may revise it.
 
 ### Technical analysis
 
@@ -174,7 +186,8 @@ exchange-qualified request returns an install instruction for
 | `technical_get_rsi_analysis` | RSI reading and signal label. |
 | `technical_get_macd_analysis` | MACD reading, signal label, and crossover state. |
 | `technical_get_support_resistance` | Observed price extrema over the requested history. |
-| `technical_get_full_technical_analysis` | Trend, outlook, and technical indicators. |
+| `technical_get_full_technical_analysis` | Daily trend, outlook, and technical indicators. |
+| `technical_get_intraday_full_analysis` | The same full analysis on public CCXT spot candles; periods are bar counts and metadata includes interval and UTC `as_of`. |
 
 ### Stock screening
 
@@ -224,8 +237,9 @@ See [portfolio behavior and precision](docs/features/portfolio.md) for details.
 
 | Tool | Description |
 | --- | --- |
-| `backtesting_run_backtest` | Run a single-strategy backtest: metrics, trades, analysis. |
-| `backtesting_optimize_strategy` | Grid-search a strategy's parameters. |
+| `backtesting_run_backtest` | Run a single-strategy daily backtest: metrics, trades, analysis. |
+| `backtesting_run_intraday_backtest` | Backtest a rule-based strategy on public CCXT spot candles with matching bar frequency and 24/7 annualization. |
+| `backtesting_optimize_strategy` | Grid-search a strategy's parameters on daily history. |
 | `backtesting_walk_forward_analysis` | Rolling optimize/test windows to gauge robustness. |
 | `backtesting_monte_carlo_simulation` | Bootstrap-resample trades for a return/drawdown distribution. |
 | `backtesting_compare_strategies` | Backtest multiple strategies on the same symbol and rank them. |
@@ -238,8 +252,12 @@ See [portfolio behavior and precision](docs/features/portfolio.md) for details.
 | `backtesting_create_strategy_ensemble` | Backtest a weighted ensemble of base strategies. |
 
 The extra includes 12 strategy templates plus machine learning models and
-strategies. Install it with `uv sync --extra backtesting`. Without the extra,
-no `backtesting_*` tools are registered. See the [backtesting API reference](docs/api/backtesting.md)
+strategies. Install it with `uv sync --extra backtesting`; intraday backtests
+also need `uv sync --extra crypto`. Without the backtesting extra, no
+`backtesting_*` tools are registered. Intraday backtests default to 1,000 bars
+and support the same 12 rule-based templates and parameter overrides as the
+primary daily backtest. Optimization, walk-forward, portfolio, and ML tools
+remain daily-only. See the [backtesting API reference](docs/api/backtesting.md)
 for metric definitions, strategy parameters, and output limits.
 
 ### Financial research (`research` extra)
@@ -264,6 +282,9 @@ file lists the supported settings.
 | --- | --- |
 | `DATABASE_URL` | Select SQLite or PostgreSQL. Local processes default to `sqlite:///maverick.db`; containers default to `sqlite:////data/maverick.db`. |
 | `REDIS_HOST` | Enable Redis caching. Otherwise the server uses memory and SQLite. |
+| `MD_INTRADAY_DEFAULT_BARS` | Set the market-data service's default intraday range when no bar count is supplied (500 initially). |
+| `MD_INTRADAY_MAX_BARS` | Set the maximum bars per intraday request (50,000 initially). |
+| `MD_INTRADAY_PAGE_LIMIT` | Set candles per public CCXT intraday page without changing daily pagination (500 initially). |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Configure the language model for research and natural-language strategy parsing. |
 | `LLM_BASE_URL` | Set a custom endpoint, required for `openai_compatible`. |
 | `LLM_TEMPERATURE` | Optionally override the model's sampling temperature. Omit it to use the provider default. |
@@ -273,6 +294,26 @@ file lists the supported settings.
 Supported model providers are `anthropic`, `openai`, `openrouter`, and
 `openai_compatible`. Core tools do not require a model API key. Optional research
 can incur charges from your model and search providers.
+
+## Independent read-only exchange account MCPs
+
+Alongside the 56-tool `maverick-mcp` server, two independent MCP processes expose
+exchange account data:
+
+| Server | Entry point | Tools | What it reads |
+| --- | --- | --- | --- |
+| `hyperliquid` | `hyperliquid-mcp` | 3 | Hyperliquid perpetual and spot balances, positions, fills (public address only) |
+| `bitunix` | `bitunix-mcp` | 3 | Bitunix USDT-futures balances, positions, fills (signed reads via Credential Manager) |
+
+Each runs as a separate STDIO process. They share the `exchange_mcp/` package but
+are independent from `maverick-mcp` and do not change its 56-tool inventory.
+
+**No trading.** These servers only read balances, positions, and fill history.
+They cannot place, cancel, or modify orders, transfer funds, or withdraw.
+Hyperliquid uses only the public account address; Bitunix credentials are stored
+in Windows Credential Manager.
+
+See [exchange account setup and tool reference](docs/runbooks/exchange-accounts.md).
 
 ## Usage examples
 

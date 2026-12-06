@@ -738,7 +738,7 @@ async def test_parse_strategy_error_payload_on_unexpected_exception(monkeypatch)
 
 
 # ---------------------------------------------------------------------------
-# register: attaches 12 tools, all honestly read-only
+# register: attaches 13 tools, all honestly read-only
 # ---------------------------------------------------------------------------
 
 
@@ -755,10 +755,11 @@ _EXPECTED_TOOL_NAMES = {
     "backtesting_analyze_market_regimes",
     "backtesting_create_strategy_ensemble",
     "backtesting_parse_strategy",
+    "backtesting_run_intraday_backtest",
 }
 
 
-async def test_register_attaches_twelve_tools(stub_service):
+async def test_register_attaches_thirteen_tools(stub_service):
     mcp = FastMCP("test")
     tools.register(mcp)
 

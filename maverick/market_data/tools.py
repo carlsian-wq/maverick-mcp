@@ -1,13 +1,15 @@
 """MCP tool registrations for market data. Top layer: imports service and below."""
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
 from fastmcp import FastMCP
 
 from maverick.market_data.service import MarketDataService
+from maverick.market_data.service_intraday import IntradayMarketDataService
+from maverick.market_data.types import IntradayInterval
 
 _READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
 _CLEAR_CACHE_ANNOTATIONS = {
@@ -17,17 +19,22 @@ _CLEAR_CACHE_ANNOTATIONS = {
 }
 
 _service: MarketDataService | None = None
+_intraday_service: IntradayMarketDataService | None = None
 
 
-def configure(service: MarketDataService) -> None:
+def configure(
+    service: MarketDataService,
+    intraday_service: IntradayMarketDataService | None = None,
+) -> None:
     """Wire the module-level service instance every tool function calls through.
 
     The server assembly phase will replace this globals-based wiring with
     proper dependency injection; this module-level seam keeps the tool
     functions themselves free of any service-construction concerns.
     """
-    global _service
+    global _service, _intraday_service
     _service = service
+    _intraday_service = intraday_service
 
 
 def _require_service() -> MarketDataService:
@@ -36,8 +43,20 @@ def _require_service() -> MarketDataService:
     return _service
 
 
+def _require_intraday_service() -> IntradayMarketDataService:
+    if _intraday_service is None:
+        raise RuntimeError(
+            "market_data.tools: configure(service, intraday_service) was not called"
+        )
+    return _intraday_service
+
+
 def _parse_date(value: str | None) -> date | None:
     return date.fromisoformat(value) if value is not None else None
+
+
+def _parse_datetime(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value is not None else None
 
 
 def _price_history_payload(ticker: str, frame: pd.DataFrame) -> dict[str, Any]:
@@ -59,6 +78,34 @@ async def get_price_history(
         end = _parse_date(end_date)
         frame = await service.get_price_history(ticker, start, end)
         return _price_history_payload(ticker, frame)
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+async def get_intraday_history(
+    ticker: str,
+    interval: IntradayInterval = "1h",
+    bars: int = 500,
+    start_datetime: str | None = None,
+    end_datetime: str | None = None,
+) -> dict[str, Any]:
+    """Fetch public CCXT spot candles on a 24/7 UTC, half-open time range.
+
+    ``bars`` infers an omitted start; an omitted end includes the current candle.
+    Naive ISO timestamps mean UTC and aware timestamps are converted by the service.
+    """
+    try:
+        service = _require_intraday_service()
+        frame = await service.get_intraday_history(
+            ticker,
+            interval,
+            _parse_datetime(start_datetime),
+            _parse_datetime(end_datetime),
+            bars,
+        )
+        payload = _price_history_payload(ticker.upper(), frame)
+        payload["interval"] = interval
+        return payload
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -180,6 +227,7 @@ async def clear_market_cache(ticker: str | None = None) -> dict[str, Any]:
 
 _READ_ONLY_TOOLS = (
     get_price_history,
+    get_intraday_history,
     get_price_history_batch,
     get_quote,
     get_stock_fundamentals,
@@ -189,7 +237,7 @@ _READ_ONLY_TOOLS = (
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all seven market-data tools on `mcp` with honest annotations."""
+    """Register all eight market-data tools on `mcp` with honest annotations."""
     for fn in _READ_ONLY_TOOLS:
         mcp.tool(name=f"market_data_{fn.__name__}", annotations=_READ_ONLY_ANNOTATIONS)(
             fn

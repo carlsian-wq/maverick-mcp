@@ -48,9 +48,20 @@ no market provider. In-memory SQLite tests cover retained schema, exclusive
 connection use, cancellation, and disposal.
 
 `tests/server` builds the server and calls it through an in-memory FastMCP client.
-Research request tests use mocked providers or loopback request capture with
-synthetic keys. A future external-provider test must use the `external` marker,
-explicit credentials, and authorization.
+The intraday assembly round-trip injects synthetic CCXT candles and exercises
+history, technical analysis, and optional backtesting through the real service
+wiring without network access. `tests/server/test_exchange_assembly.py` verifies
+that the independent Hyperliquid and Bitunix servers each expose exactly three
+read-only tools with correct annotations. Research request tests use mocked
+providers or loopback request capture with synthetic keys. A future credentialed
+external-provider test must use the `external` marker, explicit credentials,
+and authorization. Credential-free public CCXT smoke calls are also opt-in and
+must stay out of the default unit suite.
+
+`tests/exchange_mcp/` covers the independent exchange account MCP servers with
+fully offline tests: client construction, normalizers, HMAC-SHA256 signing,
+pagination cursors, credential setup script, redaction, and error handling.
+No real exchange API calls are made in the unit suite.
 
 ## Built package checks
 
@@ -58,7 +69,7 @@ CI has separate `core-wheel` and `extracted-sdist` jobs in
 [ci.yml](../../.github/workflows/ci.yml). The first builds a wheel, installs only
 its core dependencies in a fresh environment outside the checkout, confirms
 imports come from site-packages and optional packages are absent, then calls
-an offline portfolio tool through MCP. It expects 38 core tools and no research
+an offline portfolio tool through MCP. It expects 40 core tools and no research
 or backtesting tools.
 
 The source-archive job builds and extracts an sdist outside the checkout, installs

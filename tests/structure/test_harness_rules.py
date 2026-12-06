@@ -8,7 +8,9 @@ import re
 import tomllib
 from pathlib import Path
 
-MAVERICK = Path(__file__).resolve().parents[2] / "maverick"
+ROOT = Path(__file__).resolve().parents[2]
+MAVERICK = ROOT / "maverick"
+EXCHANGE_MCP = ROOT / "exchange_mcp"
 MAX_LINES = 500
 ENV_ALLOWED = ("config.py",)
 ENV_ALLOWED_DIRS = ("platform",)
@@ -45,7 +47,12 @@ CORE_ONLY_DEPENDENCIES = frozenset({"aiosqlite", "asyncpg"})
 
 
 def _py_files():
-    return [p for p in MAVERICK.rglob("*.py") if "__pycache__" not in p.parts]
+    return [
+        p
+        for root in (MAVERICK, EXCHANGE_MCP)
+        for p in root.rglob("*.py")
+        if "__pycache__" not in p.parts
+    ]
 
 
 def test_files_stay_under_the_size_cap():

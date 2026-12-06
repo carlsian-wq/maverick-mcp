@@ -82,7 +82,14 @@ about (this also registers them for screening):
 ```text
 "Get the price history for AAPL, MSFT, and NVDA"
 "Run the Maverick bullish screen"
+"Get 500 1h candles for BINANCE:BTC/USDT and run full intraday analysis"
+"Backtest sma_cross on 1000 5m candles for BINANCE:BTC/USDT"
 ```
+
+Intraday requests require canonical public CCXT spot symbols and support `1m`,
+`5m`, `15m`, `1h`, and `4h`. They use UTC, half-open datetime bounds and the
+separate intraday cache described in [`database-setup.md`](database-setup.md#intraday-crypto-coverage).
+No exchange credentials are needed.
 
 ## Validate
 
